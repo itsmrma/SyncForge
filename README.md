@@ -152,6 +152,22 @@ integration tests are in `web/tests`.
 
 See [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) for structure, test, and build commands.
 
+## Project Design & Documentation
+
+Living architecture, requirements, ADRs, data model, contracts, and software design documents live under [`design/v1/`](design/v1/00-project-specification.md):
+
+- [Project Specification (`00-project-specification.md`)](design/v1/00-project-specification.md)
+- [Open Questions and Answers (`01-open-questions-and-answers.md`)](design/v1/01-open-questions-and-answers.md)
+- [Requirements (`02-requirements.md`)](design/v1/02-requirements.md)
+- [ADR Definition & ADRs (`03-adr-definition.md`)](design/v1/03-adr-definition.md)
+- [Architecture and Components (`04-architecture.md`)](design/v1/04-architecture.md)
+- [Data Model (`05-data-model.md`)](design/v1/05-data-model.md)
+- [Communication Contracts (`06-contracts.md`)](design/v1/06-contracts.md)
+- [Software Design (`07-software-design.md`)](design/v1/07-software-design.md)
+- [Implementation Plan (`08-implementation-plan.md`)](design/v1/08-implementation-plan.md)
+
+Run `npm run docs:check` from the repository root to verify traceability, backward-only links, and diagram rules.
+
 ## Licenses and Third-Party Credits
 
 SyncForge is licensed under the [MIT License](LICENSE).

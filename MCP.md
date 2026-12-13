@@ -100,9 +100,9 @@ In `cline_mcp_settings.json`:
 | `syncforge_convert_audio_opus` | Converts any audio track or file to Opus (`.opus`) with custom bitrate (64k to 320k) and optional stereo downmix. | `input_file`, `output_file`, `bitrate`, `downmix`, `audio_track_index` |
 | `syncforge_extract_attachments` | Extracts font files (`.ttf`, `.otf`) and attachments from an MKV file using `mkvextract`. | `mkv_file`, `output_dir` |
 | `syncforge_match_episodes` | Matches TV show episodes and subtitles across two directories by episode key (`S01E01`, `1x01`, `EP01`), identifying matched pairs and missing episodes. | `target_paths`, `source_paths` |
-| `syncforge_run_batch` | Executes any of the 6 SyncForge modes on an entire season or directory of files with automatic episode matching. | `module_id`, `target_folder`, `source_folder`, `output_folder`, `options` |
+| `syncforge_run_batch` | Executes any of the 7 SyncForge modes on an entire season or directory of files with automatic episode matching. | `module_id`, `target_folder`, `source_folder`, `output_folder`, `options` |
 | `syncforge_preview_mpv` | Generates or executes an MPV preview command with real-time audio/subtitle offset flags. | `target_video`, `audio_file`, `audio_delay_ms`, `sub_file`, `sub_delay_ms` |
-| `syncforge_list_modules` | Lists all 6 core SyncForge GUI/batch processing modes, input requirements, and applicable options. | _None_ |
+| `syncforge_list_modules` | Lists all 7 core SyncForge GUI/batch processing modes, input requirements, and applicable options. | _None_ |
 | `syncforge_search_subtitles_online` | Searches OpenSubtitles.com REST API v1 by movie/show title, IMDb ID, TMDb ID, season/episode, or exact video 64-bit moviehash. | `query`, `file_path`, `languages`, `imdb_id`, `season_number`, `episode_number`, `api_key` |
 | `syncforge_download_subtitle_online` | Downloads a subtitle file directly from OpenSubtitles.com by its `file_id`. | `file_id`, `output_path`, `sub_format`, `api_key` |
 | `syncforge_auto_fetch_and_sync_subtitle` | End-to-end subtitle locator: computes video moviehash, queries OpenSubtitles, downloads the best match, and aligns it to audio with `ffsubsync`. | `video_path`, `output_sub_path`, `languages`, `max_offset_seconds`, `api_key` |

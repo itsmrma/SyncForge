@@ -39,8 +39,8 @@ jobs:
         working-directory: web
         run: npm run lint
 
-      - name: Test release packaging and update manifest
-        run: node --test scripts/create-update-manifest.test.mjs scripts/release-build.test.mjs scripts/cli-shell.test.mjs
+      - name: Test release packaging, update manifest, and design docs
+        run: node --test scripts/create-update-manifest.test.mjs scripts/release-build.test.mjs scripts/cli-shell.test.mjs scripts/design-docs.test.mjs
 
       - name: Build Web GUI (Vite)
         working-directory: web

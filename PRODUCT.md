@@ -28,13 +28,17 @@ Unlike generic MKV remuxers (such as standard MKVToolNix GUI) that require manua
 ## Capabilities and Constraints
 
 ### Capabilities
-- **6 Dedicated Processing Modules**:
+- **7 Dedicated Processing Modules**:
   1. `stream_manager` (Remove & Filter Tracks): Delete unwanted audio/subtitle streams, with optional Opus audio transcoding (bitrates, downmixing).
   2. `set_default` (Set Default & Forced Flags): Fast, lossless in-place MKV track metadata modification via `mkvpropedit` without rewriting video payloads.
   3. `sync_subs` (Sync Subtitle Files to Audio): Align external `.srt` and `.ass` subtitles against reference video audio using `ffsubsync`.
   4. `sync_subs_mkv` (Extract & Sync Subs from MKV): Automatically extract subtitle tracks from a source MKV, synchronize against target audio, and inject back into the target.
   5. `injection` (Waveform Audio Sync & Merge): Compute audio delay offsets via pure-Rust FFT cross-correlation, align subtitles, import font attachments, and merge into target container.
   6. `custom_merge` (Direct Track Merge): Direct lossless remux of selected tracks from target and source files without running waveform or subtitle sync.
+  7. `internal_sync` (Self-Sync Audio & Subtitles): Synchronize audio delay, subtitle tracks, or both within an existing standalone video file against reference dialogue/speech in-place.
+- **Headless CLI & AI Agent MCP Server**:
+  - Standalone `syncforge-cli` binary (`--no-default-features`) supporting all 7 modules, JSON workflow scripts, and diagnostic subcommands.
+  - Model Context Protocol (`mcp/index.js`) stdio server exposing 20 tools, 3 resources, and 3 prompt templates.
 - **Safety & Process Control**:
   - Staged atomic muxing using temporary `.syncforge-part-<uuid>.mkv` files to prevent partial or corrupted media writes on cancellation or failure.
   - Process tree lifecycle management with clean interruption of running subprocesses.
@@ -58,7 +62,7 @@ Unlike generic MKV remuxers (such as standard MKVToolNix GUI) that require manua
 ## Evidence on Hand
 
 - Fully functional Tauri v2 + React 19 + MUI v9 desktop application in `src-tauri/` and `web/src/`.
-- Documented development guidelines and invariants in `AGENTS.md`.
+- Documented development guidelines and invariants in `AGENTS.md` and living design documentation in `design/v1/`.
 - Preview GIF demonstrating application UI and batch workflow at `assets/syncforge-preview.gif`.
 - Release notes for version 3.2 in `CHANGELOG.md` and `README.md`.
 - Test suites: Rust unit/integration tests in `src-tauri/tests` and Playwright browser integration tests in `web/tests`.
