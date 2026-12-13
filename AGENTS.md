@@ -4,6 +4,31 @@ SyncForge is a native desktop media application written in **Rust** with **Tauri
 
 ---
 
+## 📐 Structured Design & AI-Agent Workflow
+
+SyncForge maintains living project design documents under `design/v1/`. Read the relevant document before editing code when a branch below applies:
+
+| When your task touches... | Read first |
+|---|---|
+| Product goals, external boundaries, or scope | [`design/v1/00-project-specification.md`](design/v1/00-project-specification.md) |
+| Unspecified behavior, edge cases, or stakeholder choices | [`design/v1/01-open-questions-and-answers.md`](design/v1/01-open-questions-and-answers.md) |
+| Feature behavior, quality targets, or acceptance criteria | [`design/v1/02-requirements.md`](design/v1/02-requirements.md) |
+| Architectural choices, trade-offs, or revisiting past decisions | [`design/v1/03-adr-definition.md`](design/v1/03-adr-definition.md) & [`design/v1/adr/`](design/v1/adr) |
+| System components or module responsibilities | [`design/v1/04-architecture.md`](design/v1/04-architecture.md) |
+| Persistent files, `RuntimeConfig`, `Track`, or DTO schemas | [`design/v1/05-data-model.md`](design/v1/05-data-model.md) |
+| Tauri IPC commands, CLI flags/scripts, or MCP tool/resource contracts | [`design/v1/06-contracts.md`](design/v1/06-contracts.md) |
+| Rust structs, `FrontendBridge`, task lifecycle, or core algorithms | [`design/v1/07-software-design.md`](design/v1/07-software-design.md) |
+| Incremental phases and *Done when* checks | [`design/v1/08-implementation-plan.md`](design/v1/08-implementation-plan.md) |
+
+### Two-Way Loop & Guardrails
+- **Ask instead of guessing**: when a requirement, timeout, error behavior, or contract field is unspecified, propose an Open Question in `design/v1/01-open-questions-and-answers.md` (or an ADR in `design/v1/adr/`) for review before writing code.
+- **One increment per task**: cite stable identifiers (`FR-xx`, `QR-xx`, `C-xx`, `ADR-xxxx`), work on a dedicated branch, and verify against the requirement's observable acceptance criterion.
+- **Living documentation in the same change**: whenever code changes requirements, contracts, data models, classes, or decisions, update the affected `design/v1/` file(s) in the same commit/PR. Keep document links backward-only (`00` -> `08`), keep Mermaid diagrams free of IDs, and verify with `npm run docs:check`.
+- **Close gaps in docs first**: if implementation reveals an unstated assumption or edge case, update `design/v1/` first, then align the implementation.
+- **Safety & privacy boundaries**: run tests and experiments only against temporary fixtures or mocks (never user media libraries); keep secrets and API keys (`OPENSUBTITLES_API_KEY`, `~/.config/syncforge/config.json`) out of prompts, logs, and commits.
+
+---
+
 ## 🏗️ Architecture Overview
 
 - **Backend (`src-tauri/src/`)**:
@@ -36,6 +61,9 @@ SyncForge is a native desktop media application written in **Rust** with **Tauri
     - `Terminal.jsx`: Live developer console with auto-follow pause/resume.
     - `InputDialog.jsx` & `MatcherDialog.jsx`: Interactive track selection and drag-and-drop batch file matching.
   - `web/vite.config.js`: Builds distribution bundle into `web/dist/` consumed by Tauri v2.
+
+- **MCP Server (`mcp/`)**:
+  - `mcp/index.js`: Stdio Model Context Protocol server (`syncforge-mcp`) exposing tools (`tools.js`), read-only resources (`resources.js`), prompt templates (`prompts.js`), OpenSubtitles REST v1 integration (`opensubtitles.js`), and media wrappers (`media.js`).
 
 ---
 
@@ -89,6 +117,12 @@ cd ..
 ### Backend Checks (Rust)
 ```sh
 cargo test --workspace
+```
+
+### MCP & Design Documentation Checks
+```sh
+npm run mcp:test     # MCP stdio server integration tests
+npm run docs:check   # design/v1/ consistency & traceability checks
 ```
 
 ---
