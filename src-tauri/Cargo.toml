@@ -4,7 +4,7 @@ version = "3.5.4"
 description = "Batch merge and synchronize audio and subtitle tracks in a native Rust + Tauri v2 desktop GUI and CLI"
 authors = ["itsmrma <m.benassi30@gmail.com>"]
 edition = "2021"
-rust-version = "1.90"
+rust-version = "1.92"
 default-run = "SyncForge"
 
 [features]
@@ -31,10 +31,10 @@ tauri-build = { version = "2", features = [], optional = true }
 tauri = { version = "2", features = [], optional = true }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-rfd = { version = "0.17", optional = true }
+rfd = { version = "0.18", optional = true }
 hound = "3.5"
-rustfft = "6.2"
-tempfile = "3.12"
+rustfft = "6.4"
+tempfile = "3.27"
 uuid = { version = "1", features = ["v4"] }
 
 [target.'cfg(unix)'.dependencies]
