@@ -908,7 +908,11 @@ export default function InputDialog({ request, onResolve, onStop, stopping }) {
             onChange={(event) => setText(event.target.value)}
             disabled={submitting || stopping}
             onKeyDown={(event) => {
-              if (event.key === 'Enter') confirm();
+              if (event.key === 'Enter') {
+                event.preventDefault();
+                if (event.isComposing || event.keyCode === 229) return;
+                confirm();
+              }
             }}
             sx={{ mt: 1 }}
           />

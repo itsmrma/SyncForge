@@ -183,7 +183,7 @@ function Sidebar({
                     : 'opacity 120ms ease 120ms',
                 }}
               >
-                <Typography variant="h5" fontWeight="800" noWrap>
+                <Typography variant="h5" component="div" fontWeight="800" noWrap>
                   SyncForge
                 </Typography>
               </Box>

@@ -27,7 +27,7 @@ import KeyboardOutlined from '@mui/icons-material/KeyboardOutlined';
 import GraphicEq from '@mui/icons-material/GraphicEq';
 import ViewSidebarOutlined from '@mui/icons-material/ViewSidebarOutlined';
 import CodeOutlined from '@mui/icons-material/CodeOutlined';
-import { motion, AnimatePresence } from 'framer-motion';
+import { motion, AnimatePresence, MotionConfig } from 'framer-motion';
 import Terminal from './components/Terminal';
 import InputDialog from './components/InputDialog';
 import MatcherDialog from './components/MatcherDialog';
@@ -382,6 +382,32 @@ export default function App() {
   }, [settings, settingsReady]);
 
   useEffect(() => {
+    const meta = document.querySelector('meta[name="color-scheme"]');
+    if (!meta) return;
+    const mode = settings.theme_mode || 'dark';
+    meta.setAttribute(
+      'content',
+      mode === 'system' ? 'light dark' : mode === 'light' ? 'light' : 'dark'
+    );
+  }, [settings.theme_mode]);
+
+  useEffect(() => {
+    const onStorage = (event) => {
+      if (event.key !== 'syncforge_settings' || !event.newValue) return;
+      try {
+        const parsed = JSON.parse(event.newValue);
+        if (parsed && typeof parsed === 'object') {
+          setSettings((prev) => ({ ...prev, ...parsed }));
+        }
+      } catch {
+        // ignore malformed storage payloads
+      }
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, []);
+
+  useEffect(() => {
     try {
       localStorage.setItem('syncforge_shortcuts', JSON.stringify(shortcuts));
     } catch {
@@ -390,6 +416,7 @@ export default function App() {
   }, [shortcuts]);
 
   useEffect(() => {
+    document.title = `${selectedMod.title} — SyncForge`;
     try {
       localStorage.setItem('syncforge_selected_mod', selectedMod.id);
     } catch {
@@ -1175,6 +1202,7 @@ export default function App() {
   );
 
   return (
+    <MotionConfig reducedMotion="user">
     <ThemeProvider theme={activeTheme}>
       <CssBaseline />
       <Box
@@ -1287,7 +1315,7 @@ export default function App() {
                     <ActiveIcon />
                   </Box>
                   <Box>
-                    <Typography variant="h3" sx={{ lineHeight: 1.15 }}>
+                    <Typography variant="h3" component="h1" sx={{ lineHeight: 1.15 }}>
                       {selectedMod.title}
                     </Typography>
                   </Box>
@@ -1922,7 +1950,7 @@ export default function App() {
                     <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
                       <TuneOutlined sx={{ fontSize: 16, color: 'text.secondary' }} />
                       <Typography
-                        component="h4"
+                        component="h2"
                         variant="subtitle2"
                         fontWeight={500}
                         sx={{
@@ -2632,5 +2660,6 @@ export default function App() {
         </DialogActions>
       </Dialog>
     </ThemeProvider>
+    </MotionConfig>
   );
 }

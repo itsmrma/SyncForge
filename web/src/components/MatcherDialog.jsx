@@ -131,7 +131,7 @@ export default function MatcherDialog({
   };
 
   const handleReverseOrder = () => {
-    onReorder([...sources].reverse());
+    onReorder(sources.toReversed());
   };
 
   const handleResetOrder = () => {
@@ -140,13 +140,13 @@ export default function MatcherDialog({
   };
 
   const handleInsertGap = (idx) => {
-    const next = [...sources];
-    next.splice(idx, 0, {
-      id: `gap-${idx}-${sources.length}`,
-      path: '',
-      isGap: true,
-    });
-    onReorder(next);
+    onReorder(
+      sources.toSpliced(idx, 0, {
+        id: `gap-${idx}-${sources.length}`,
+        path: '',
+        isGap: true,
+      })
+    );
   };
 
   const handleRemoveGap = (gapId) => {

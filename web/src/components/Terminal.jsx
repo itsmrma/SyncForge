@@ -539,6 +539,7 @@ function Terminal({
         onScroll={handleScroll}
         role="log"
         aria-label="Task terminal"
+        className="terminal-log-scroller"
         elevation={0}
         sx={{
           flex: 1,
@@ -554,20 +555,6 @@ function Terminal({
           lineHeight: 1.55,
           borderRadius: 0,
           userSelect: 'text',
-          '&::-webkit-scrollbar': {
-            width: '8px',
-            height: '8px',
-          },
-          '&::-webkit-scrollbar-track': {
-            bgcolor: 'rgba(7, 10, 16, 0.5)',
-          },
-          '&::-webkit-scrollbar-thumb': {
-            bgcolor: 'rgba(148, 163, 184, 0.2)',
-            borderRadius: '4px',
-            '&:hover': {
-              bgcolor: 'rgba(148, 163, 184, 0.35)',
-            },
-          },
           '& ::selection': {
             bgcolor: 'rgba(99, 102, 241, 0.35)',
             color: '#FFFFFF',
