@@ -1,12 +1,24 @@
 <!doctype html>
-<html lang="en" style="background-color: #0B0F19; margin: 0; padding: 0;">
+<html lang="en">
   <head>
     <meta charset="UTF-8" />
+    <meta name="color-scheme" content="light dark" />
+    <script>
+      try {
+        var raw = localStorage.getItem('syncforge_settings');
+        var mode = raw ? JSON.parse(raw).theme_mode : 'dark';
+        document
+          .querySelector('meta[name="color-scheme"]')
+          .setAttribute('content', mode === 'system' ? 'light dark' : mode === 'light' ? 'light' : 'dark');
+      } catch (e) {
+        document.querySelector('meta[name="color-scheme"]').setAttribute('content', 'dark');
+      }
+    </script>
     <link rel="icon" type="image/svg+xml" href="/icon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>SyncForge</title>
   </head>
-  <body style="background-color: #0B0F19; margin: 0; padding: 0; overflow: hidden;">
+  <body>
     <div id="root"></div>
     <script type="module" src="/src/main.jsx"></script>
   </body>

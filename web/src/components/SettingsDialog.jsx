@@ -13,6 +13,7 @@ import {
   Tooltip,
   Chip,
   Collapse,
+  useMediaQuery,
 } from '@mui/material';
 import Settings from '@mui/icons-material/Settings';
 import Close from '@mui/icons-material/Close';
@@ -95,7 +96,17 @@ function SectionCard({
         aria-expanded={onToggle ? expanded : undefined}
         onClick={onToggle}
         onKeyDown={(e) => {
-          if (onToggle && (e.key === 'Enter' || e.key === ' ')) {
+          if (!onToggle || e.target !== e.currentTarget) return;
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            onToggle();
+          } else if (e.key === ' ') {
+            e.preventDefault();
+          }
+        }}
+        onKeyUp={(e) => {
+          if (!onToggle || e.target !== e.currentTarget) return;
+          if (e.key === ' ') {
             e.preventDefault();
             onToggle();
           }
@@ -115,6 +126,12 @@ function SectionCard({
               ? '#F4F6F9'
               : '#0B0F18',
           transition: 'background-color 0.15s ease',
+          '&:focus-visible': onToggle
+            ? {
+                outline: theme.palette.mode === 'light' ? '2px solid #4F46E5' : '2px solid #818CF8',
+                outlineOffset: -2,
+              }
+            : {},
           '&:hover': onToggle
             ? {
                 bgcolor:
@@ -325,6 +342,9 @@ export default function SettingsDialog({
   const [showApiToken, setShowApiToken] = useState(false);
   const [shortcutFilter, setShortcutFilter] = useState('');
   const scrollRef = useRef(null);
+  const generalTabRef = useRef(null);
+  const shortcutsTabRef = useRef(null);
+  const prefersDark = useMediaQuery('(prefers-color-scheme: dark)', { noSsr: true });
 
   const [expandedSections, setExpandedSections] = useState({
     appearance: true,
@@ -673,6 +693,22 @@ export default function SettingsDialog({
           <Box
             role="tablist"
             aria-label="Settings pages"
+            onKeyDown={(e) => {
+              if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+                e.preventDefault();
+                const next = activeTab === 'general' ? 'shortcuts' : 'general';
+                setActiveTab(next);
+                (next === 'general' ? generalTabRef : shortcutsTabRef).current?.focus();
+              } else if (e.key === 'Home') {
+                e.preventDefault();
+                setActiveTab('general');
+                generalTabRef.current?.focus();
+              } else if (e.key === 'End') {
+                e.preventDefault();
+                setActiveTab('shortcuts');
+                shortcutsTabRef.current?.focus();
+              }
+            }}
             sx={(theme) => ({
               display: 'grid',
               gridTemplateColumns: '1fr 1fr',
@@ -688,8 +724,12 @@ export default function SettingsDialog({
             })}
           >
             <Button
+              ref={generalTabRef}
+              id="settings-tab-general"
               role="tab"
               aria-selected={activeTab === 'general'}
+              aria-controls="settings-tabpanel-general"
+              tabIndex={activeTab === 'general' ? 0 : -1}
               size="small"
               disableElevation
               startIcon={<TuneOutlined fontSize="small" />}
@@ -722,8 +762,12 @@ export default function SettingsDialog({
               General
             </Button>
             <Button
+              ref={shortcutsTabRef}
+              id="settings-tab-shortcuts"
               role="tab"
               aria-selected={activeTab === 'shortcuts'}
+              aria-controls="settings-tabpanel-shortcuts"
+              tabIndex={activeTab === 'shortcuts' ? 0 : -1}
               size="small"
               disableElevation
               startIcon={<KeyboardOutlined fontSize="small" />}
@@ -776,6 +820,9 @@ export default function SettingsDialog({
         {/* Scrollable Content Area */}
         <Box
           ref={scrollRef}
+          role="tabpanel"
+          id={activeTab === 'general' ? 'settings-tabpanel-general' : 'settings-tabpanel-shortcuts'}
+          aria-labelledby={activeTab === 'general' ? 'settings-tab-general' : 'settings-tab-shortcuts'}
           data-testid="settings-scroll-container"
           sx={{
             flex: 1,
@@ -902,7 +949,9 @@ export default function SettingsDialog({
                   </Box>
                   <Typography variant="caption" sx={{ color: 'text.secondary', fontSize: '0.71rem' }}>
                     Choose between Carbon-Slate Dark, Anodized Slate Light, or follow OS preference.
-                    The live CLI console stays dark for optimal ANSI readability.
+                    {currentThemeMode === 'system'
+                      ? ` Currently following OS preference (${prefersDark ? 'Dark' : 'Light'}).`
+                      : ' The live CLI console stays dark for optimal ANSI readability.'}
                   </Typography>
                 </Box>
               </SectionCard>
