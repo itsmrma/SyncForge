@@ -4,12 +4,13 @@ use std::path::Path;
 use tempfile::Builder;
 
 use crate::core::audio_sync::convert_audio_track_to_opus;
-use crate::core::config::{get_config, VIDEO_EXT};
+use crate::core::config::{get_config, SUB_EXT, VIDEO_EXT};
 use crate::core::mkv_tools::{format_track_label, get_tracks_info, Track};
 use crate::core::tasks::{check_cancelled, TaskError};
 use crate::core::utils::{
-    ask_directory, ask_user, get_files_recursive, get_track_signature, log_line, match_files,
-    build_output_path, compute_relative_subfolder, normalize_path, parse_track_selection, run_subprocess, set_file_progress, AskOptions,
+    ask_directory, ask_user, get_files_recursive, get_files_with_max_depth, get_track_signature,
+    log_line, match_files, build_output_path, compute_relative_subfolder, normalize_path,
+    parse_track_selection, run_subprocess, set_file_progress, AskOptions,
 };
 
 struct MergeGroup {
@@ -29,6 +30,20 @@ struct MergeAction {
     tracks_b_audio: Vec<Track>,
 }
 
+fn collect_custom_merge_sources(folder_b: &str) -> Result<Vec<String>, TaskError> {
+    let normalized = normalize_path(Path::new(folder_b));
+    if normalized.is_file() {
+        let combined: Vec<&str> = VIDEO_EXT.iter().chain(SUB_EXT.iter()).copied().collect();
+        return get_files_recursive(folder_b, &combined);
+    }
+    let mut files = get_files_recursive(folder_b, VIDEO_EXT)?;
+    let subs = get_files_with_max_depth(folder_b, SUB_EXT, Some(1))?;
+    files.extend(subs);
+    files.sort();
+    files.dedup();
+    Ok(files)
+}
+
 pub fn run_custom_merge() -> Result<(), TaskError> {
     log_line("\n--- MODE 4: CUSTOM MERGE FROM TWO SOURCES (SMART BATCH) ---");
     log_line("[Info] Direct remux: combines selected tracks without altering timing or audio sync.");
@@ -44,7 +59,7 @@ pub fn run_custom_merge() -> Result<(), TaskError> {
     }
 
     let files_a = get_files_recursive(&folder_a, VIDEO_EXT)?;
-    let files_b = get_files_recursive(&folder_b, VIDEO_EXT)?;
+    let files_b = collect_custom_merge_sources(&folder_b)?;
     let pairs = match_files(files_a, files_b)?;
     if pairs.is_empty() {
         return Ok(());
@@ -497,4 +512,35 @@ pub fn run_custom_merge() -> Result<(), TaskError> {
         out_folder
     ));
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_collect_custom_merge_sources_sub_max_depth_1() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        let ep1 = root.join("episode 1");
+        let ep2 = root.join("episode 2");
+        let deep = ep1.join("extra");
+        fs::create_dir_all(&deep).unwrap();
+        fs::create_dir_all(&ep2).unwrap();
+
+        fs::write(root.join("top.srt"), "").unwrap();
+        fs::write(ep1.join("ep1.srt"), "").unwrap();
+        fs::write(ep2.join("ep2.ass"), "").unwrap();
+        fs::write(deep.join("ignored.srt"), "").unwrap();
+        fs::write(deep.join("video.mkv"), "").unwrap();
+
+        let root_str = root.to_string_lossy().to_string();
+        let found = collect_custom_merge_sources(&root_str).unwrap();
+
+        assert!(found.iter().any(|p| p.ends_with("top.srt")));
+        assert!(found.iter().any(|p| p.ends_with("ep1.srt")));
+        assert!(found.iter().any(|p| p.ends_with("ep2.ass")));
+        assert!(found.iter().any(|p| p.ends_with("video.mkv")));
+        assert!(!found.iter().any(|p| p.ends_with("ignored.srt")));
+    }
 }

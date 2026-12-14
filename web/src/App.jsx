@@ -1555,13 +1555,19 @@ export default function App() {
                         error={Boolean(fieldErrors.sub)}
                         helperText={fieldErrors.sub || undefined}
                         mediaType={
-                          selectedMod.id === 'sync_subs' ? 'subtitles' : 'video'
+                          selectedMod.id === 'sync_subs'
+                            ? 'subtitles'
+                            : selectedMod.id === 'custom_merge'
+                              ? 'media'
+                              : 'video'
                         }
                         isWindowDragging={isWindowDragging}
                         dropZoneLabel={
                           selectedMod.id === 'sync_subs'
                             ? 'Drop Subtitles Here'
-                            : 'Drop Source Video Here'
+                            : selectedMod.id === 'custom_merge'
+                              ? 'Drop Source Video or Subtitles Here'
+                              : 'Drop Source Video Here'
                         }
                         recentPaths={recentPaths}
                         onClearRecentPaths={clearRecentPaths}

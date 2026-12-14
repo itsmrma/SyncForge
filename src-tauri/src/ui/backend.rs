@@ -591,8 +591,11 @@ impl Api {
     }
 
     pub fn pick_file_with_default(&self, media_type: &str, default_path: Option<&str>) -> String {
-        let (label, extensions) = if media_type == "subtitles" {
+        let combined: Vec<&str> = VIDEO_EXT.iter().chain(SUB_EXT.iter()).copied().collect();
+        let (label, extensions): (&str, &[&str]) = if media_type == "subtitles" {
             ("Subtitle files", SUB_EXT)
+        } else if media_type == "media" {
+            ("Video & Subtitle files", &combined)
         } else {
             ("Video files", VIDEO_EXT)
         };
