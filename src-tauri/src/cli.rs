@@ -112,6 +112,7 @@ pub fn normalize_module_id(raw: &str) -> Option<&'static str> {
         "injection" | "wavesync" | "inject" => Some("injection"),
         "custom_merge" | "merge" | "direct_merge" => Some("custom_merge"),
         "internal_sync" | "self_sync" | "inplace_sync" => Some("internal_sync"),
+        "edit_metadata" | "metadata" | "track_metadata" => Some("edit_metadata"),
         _ => None,
     }
 }

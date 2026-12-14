@@ -180,6 +180,10 @@ pub fn set_subprocess_hook(hook: Option<SubprocessHook>) {
     *SUBPROCESS_HOOK.write().unwrap() = hook;
 }
 
+pub fn has_subprocess_hook() -> bool {
+    SUBPROCESS_HOOK.read().unwrap().is_some()
+}
+
 static LOG_TO_STDERR: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 pub fn set_log_to_stderr(to_stderr: bool) {
@@ -320,6 +324,16 @@ pub fn build_output_path(
 
 /// Return one selected file or recursively find matching files in a folder.
 pub fn get_files_recursive(folder: &str, extensions: &[&str]) -> Result<Vec<String>, TaskError> {
+    get_files_with_max_depth(folder, extensions, None)
+}
+
+/// Return one selected file or find matching files in a folder up to `max_depth`
+/// subfolder levels (`Some(0)` = top-level folder only, `Some(1)` = root + immediate subfolders, `None` = unlimited).
+pub fn get_files_with_max_depth(
+    folder: &str,
+    extensions: &[&str],
+    max_depth: Option<usize>,
+) -> Result<Vec<String>, TaskError> {
     check_cancelled()?;
     let normalized = normalize_path(Path::new(folder));
     let normalized_str = normalized.to_string_lossy().to_string();
@@ -343,7 +357,7 @@ pub fn get_files_recursive(folder: &str, extensions: &[&str]) -> Result<Vec<Stri
     }
 
     let mut found_files = Vec::new();
-    collect_files_in_dir(&normalized, extensions, &mut found_files)?;
+    collect_files_in_dir(&normalized, extensions, 0, max_depth, &mut found_files)?;
     found_files.sort();
     Ok(found_files)
 }
@@ -351,6 +365,8 @@ pub fn get_files_recursive(folder: &str, extensions: &[&str]) -> Result<Vec<Stri
 fn collect_files_in_dir(
     dir: &Path,
     extensions: &[&str],
+    current_depth: usize,
+    max_depth: Option<usize>,
     out: &mut Vec<String>,
 ) -> Result<(), TaskError> {
     check_cancelled()?;
@@ -361,7 +377,9 @@ fn collect_files_in_dir(
         let entry = entry.map_err(|e| TaskError::Message(e.to_string()))?;
         let path = entry.path();
         if path.is_dir() {
-            collect_files_in_dir(&path, extensions, out)?;
+            if max_depth.map_or(true, |max| current_depth < max) {
+                collect_files_in_dir(&path, extensions, current_depth + 1, max_depth, out)?;
+            }
         } else if path.is_file() {
             let name_lower = path
                 .file_name()
@@ -745,6 +763,32 @@ mod tests {
             lines.push(line);
         }
         assert_eq!(lines, vec!["Line 1\n", "Line 2\n", "Line 3\n", "Line 4\n"]);
+    }
+
+    #[test]
+    fn test_get_files_with_max_depth() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        let depth1 = root.join("episode 1");
+        let depth2 = depth1.join("nested");
+        fs::create_dir_all(&depth2).unwrap();
+
+        fs::write(root.join("root.srt"), "").unwrap();
+        fs::write(depth1.join("ep1.srt"), "").unwrap();
+        fs::write(depth2.join("deep.srt"), "").unwrap();
+
+        let root_str = root.to_string_lossy().to_string();
+        let d0 = get_files_with_max_depth(&root_str, &[".srt"], Some(0)).unwrap();
+        assert_eq!(d0.len(), 1);
+        assert!(d0[0].ends_with("root.srt"));
+
+        let d1 = get_files_with_max_depth(&root_str, &[".srt"], Some(1)).unwrap();
+        assert_eq!(d1.len(), 2);
+        assert!(d1.iter().any(|p| p.ends_with("root.srt")));
+        assert!(d1.iter().any(|p| p.ends_with("ep1.srt")));
+
+        let dall = get_files_recursive(&root_str, &[".srt"]).unwrap();
+        assert_eq!(dall.len(), 3);
     }
 }
 

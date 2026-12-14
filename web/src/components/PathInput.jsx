@@ -34,6 +34,8 @@ function PathInput({
   helperText,
   error = false,
   isWindowDragging = false,
+  isNativeDragOver = false,
+  dropField,
   dropZoneLabel,
   recentPaths = [],
   onClearRecentPaths,
@@ -84,9 +86,11 @@ function PathInput({
   };
 
   const showEndAdornment = Boolean(value || (recentPaths.length > 0 && !disabled));
+  const isHovered = dragOver || isNativeDragOver;
 
   return (
     <Box
+      data-drop-field={dropField}
       onDragOver={handleDragOver}
       onDragLeave={handleDragLeave}
       onDrop={handleDrop}
@@ -98,17 +102,17 @@ function PathInput({
         p: '4px',
         borderRadius: 2,
         border: '1.5px dashed',
-        borderColor: dragOver
+        borderColor: isHovered
           ? '#38BDF8'
           : isWindowDragging
             ? 'rgba(99, 102, 241, 0.65)'
             : 'transparent',
-        bgcolor: dragOver
+        bgcolor: isHovered
           ? 'rgba(56, 189, 248, 0.10)'
           : isWindowDragging
             ? 'rgba(99, 102, 241, 0.05)'
             : 'transparent',
-        boxShadow: dragOver
+        boxShadow: isHovered
           ? '0 0 0 2px rgba(56, 189, 248, 0.35)'
           : isWindowDragging
             ? '0 0 0 1px rgba(99, 102, 241, 0.20)'

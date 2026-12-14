@@ -414,19 +414,7 @@ pub fn run_stream_manager() -> Result<(), TaskError> {
     Ok(())
 }
 
-pub fn run_set_default_tracks() -> Result<(), TaskError> {
-    log_line("\n--- MODE 1B: SET DEFAULT/FORCED TRACKS (IN-PLACE) ---");
-    let folder = ask_directory("Select Video Folder to process")?;
-    if folder.is_empty() {
-        return Ok(());
-    }
-
-    let videos = get_files_recursive(&folder, VIDEO_EXT)?;
-    if videos.is_empty() {
-        log_line("No videos found.");
-        return Ok(());
-    }
-
+fn group_videos_by_signature(videos: &[String]) -> Result<Vec<(String, StreamGroup)>, TaskError> {
     log_line("\n[Analyze] Analyzing file structures and dividing into groups...");
     let mut groups: Vec<(String, StreamGroup)> = Vec::new();
     let total_vids = videos.len();
@@ -457,6 +445,23 @@ pub fn run_set_default_tracks() -> Result<(), TaskError> {
         videos.len(),
         groups.len()
     ));
+    Ok(groups)
+}
+
+pub fn run_set_default_tracks() -> Result<(), TaskError> {
+    log_line("\n--- MODE 1B: SET DEFAULT/FORCED TRACKS (IN-PLACE) ---");
+    let folder = ask_directory("Select Video Folder to process")?;
+    if folder.is_empty() {
+        return Ok(());
+    }
+
+    let videos = get_files_recursive(&folder, VIDEO_EXT)?;
+    if videos.is_empty() {
+        log_line("No videos found.");
+        return Ok(());
+    }
+
+    let groups = group_videos_by_signature(&videos)?;
 
     let total_groups = groups.len();
     for (idx, (_, group)) in groups.into_iter().enumerate() {
@@ -650,4 +655,253 @@ pub fn run_set_default_tracks() -> Result<(), TaskError> {
 
     log_line("\n[Done] Operations completed on original files!");
     Ok(())
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct TrackMetadataEdit {
+    selector: String,
+    language: Option<String>,
+    name: Option<String>,
+}
+
+#[derive(Debug, serde::Deserialize)]
+struct MetadataPromptResponse {
+    #[serde(default)]
+    language: String,
+    #[serde(default)]
+    name: String,
+}
+
+fn parse_metadata_prompt_response(raw: &str) -> (Option<String>, Option<String>) {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return (None, None);
+    }
+    if let Ok(parsed) = serde_json::from_str::<MetadataPromptResponse>(trimmed) {
+        let lang = parsed.language.trim();
+        let name = parsed.name.trim();
+        return (
+            if lang.is_empty() { None } else { Some(lang.to_string()) },
+            if name.is_empty() { None } else { Some(name.to_string()) },
+        );
+    }
+    (Some(trimmed.to_string()), None)
+}
+
+fn build_mkvpropedit_metadata_args(
+    write_path: &str,
+    edits: &[TrackMetadataEdit],
+) -> Vec<String> {
+    let mut cmd = vec!["mkvpropedit".to_string(), write_path.to_string()];
+    for edit in edits {
+        if edit.language.is_none() && edit.name.is_none() {
+            continue;
+        }
+        cmd.push("--edit".to_string());
+        cmd.push(edit.selector.clone());
+        if let Some(ref lang) = edit.language {
+            cmd.push("--set".to_string());
+            cmd.push(format!("language={}", lang));
+        }
+        if let Some(ref name) = edit.name {
+            cmd.push("--set".to_string());
+            cmd.push(format!("name={}", name));
+        }
+    }
+    cmd
+}
+
+pub fn run_edit_track_metadata() -> Result<(), TaskError> {
+    log_line("\n--- MODE 8: EDIT TRACK METADATA IN-PLACE (BATCH) ---");
+    let folder = ask_directory("Select Video File or Folder to process")?;
+    if folder.is_empty() {
+        return Ok(());
+    }
+
+    let videos = get_files_recursive(&folder, VIDEO_EXT)?;
+    if videos.is_empty() {
+        log_line("No videos found.");
+        return Ok(());
+    }
+
+    let groups = group_videos_by_signature(&videos)?;
+    let total_groups = groups.len();
+
+    for (idx, (_, group)) in groups.into_iter().enumerate() {
+        let i = idx + 1;
+        let files = group.files;
+        let tracks = group.tracks;
+
+        let audio_tracks: Vec<Track> = tracks
+            .iter()
+            .filter(|t| t.track_type == "audio")
+            .cloned()
+            .collect();
+        let sub_tracks: Vec<Track> = tracks
+            .iter()
+            .filter(|t| t.track_type == "subtitles")
+            .cloned()
+            .collect();
+        let editable_tracks: Vec<Track> = audio_tracks
+            .iter()
+            .chain(sub_tracks.iter())
+            .cloned()
+            .collect();
+
+        if editable_tracks.is_empty() {
+            log_line(&format!("[Skip] Group {} has no audio or subtitle tracks.", i));
+            continue;
+        }
+
+        let ctx = Some(format!("Group {}/{} • {} files", i, total_groups, files.len()));
+        let sel = ask_user(
+            "Select audio or subtitle tracks to edit metadata",
+            AskOptions {
+                tracks: editable_tracks.clone(),
+                kind: "multiple".to_string(),
+                allow_empty: false,
+                allow_skip: true,
+                context: ctx.clone(),
+                files: files.clone(),
+            },
+        )?
+        .trim()
+        .to_lowercase();
+
+        if sel == "s" || sel == "n" {
+            log_line(&format!("[Skip] Group {} skipped.", i));
+            continue;
+        }
+
+        let selected_ids = parse_track_selection(&sel, &editable_tracks)?;
+        if selected_ids.is_empty() {
+            log_line(&format!("[Skip] No tracks selected in Group {}.", i));
+            continue;
+        }
+
+        let mut edits = Vec::new();
+        for track_id in selected_ids {
+            let Some(track) = editable_tracks.iter().find(|t| t.id == track_id) else {
+                continue;
+            };
+            let selector = if track.track_type == "audio" {
+                let a_idx = audio_tracks
+                    .iter()
+                    .position(|t| t.id == track.id)
+                    .unwrap_or(0);
+                format!("track:a{}", a_idx + 1)
+            } else {
+                let s_idx = sub_tracks
+                    .iter()
+                    .position(|t| t.id == track.id)
+                    .unwrap_or(0);
+                format!("track:s{}", s_idx + 1)
+            };
+
+            let label = format_track_label(track);
+            let meta_raw = ask_user(
+                &format!("Edit metadata for {}", label),
+                AskOptions {
+                    tracks: Vec::new(),
+                    kind: "metadata".to_string(),
+                    allow_empty: true,
+                    allow_skip: false,
+                    context: ctx.clone(),
+                    files: files.clone(),
+                },
+            )?;
+            let (language, name) = parse_metadata_prompt_response(&meta_raw);
+
+            if language.is_some() || name.is_some() {
+                edits.push(TrackMetadataEdit {
+                    selector,
+                    language,
+                    name,
+                });
+            }
+        }
+
+        if edits.is_empty() {
+            log_line("No metadata changes requested for this group.");
+            continue;
+        }
+
+        log_line("[Process] Modifying track metadata in-place (No remuxing)...");
+        let total_files = files.len();
+        for (f_idx, vid) in files.iter().enumerate() {
+            check_cancelled()?;
+            let clean_vid_buf = normalize_path(Path::new(vid));
+            let bname = clean_vid_buf
+                .file_name()
+                .map(|n| n.to_string_lossy().to_string())
+                .unwrap_or_default();
+            set_file_progress(&bname, f_idx + 1, total_files);
+            let clean_vid = clean_vid_buf.to_string_lossy().to_string();
+            let vid_dir = clean_vid_buf.parent();
+            let write_path = windows_long_path(&clean_vid);
+
+            let cmd = build_mkvpropedit_metadata_args(&write_path, &edits);
+            let returncode = run_subprocess(&cmd, vid_dir)?;
+            if returncode != 0 {
+                log_line(&format!("   [Error] mkvpropedit error on {}", bname));
+            } else {
+                log_line(&format!("   -> Modified: {}", bname));
+            }
+        }
+    }
+
+    log_line("\n[Done] Operations completed on original files!");
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_build_mkvpropedit_metadata_args() {
+        let edits = vec![
+            TrackMetadataEdit {
+                selector: "track:s1".to_string(),
+                language: Some("ita".to_string()),
+                name: Some("Italiano".to_string()),
+            },
+            TrackMetadataEdit {
+                selector: "track:a2".to_string(),
+                language: Some("jpn".to_string()),
+                name: None,
+            },
+        ];
+        let cmd = build_mkvpropedit_metadata_args("/media/ep01.mkv", &edits);
+        assert_eq!(
+            cmd,
+            vec![
+                "mkvpropedit",
+                "/media/ep01.mkv",
+                "--edit",
+                "track:s1",
+                "--set",
+                "language=ita",
+                "--set",
+                "name=Italiano",
+                "--edit",
+                "track:a2",
+                "--set",
+                "language=jpn",
+            ]
+        );
+    }
+
+    #[test]
+    fn test_parse_metadata_prompt_response() {
+        assert_eq!(parse_metadata_prompt_response(""), (None, None));
+        assert_eq!(
+            parse_metadata_prompt_response(r#"{"language":"ita","name":"Italiano"}"#),
+            (Some("ita".to_string()), Some("Italiano".to_string()))
+        );
+        assert_eq!(
+            parse_metadata_prompt_response(r#"{"language":"","name":"Sub ITA"}"#),
+            (None, Some("Sub ITA".to_string()))
+        );
+    }
 }
