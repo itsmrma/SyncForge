@@ -332,6 +332,66 @@ pub fn check_all_tools() -> HashMap<String, ToolStatus> {
     map
 }
 
+pub fn required_tools_for_module(
+    module_name: &str,
+    cfg: &crate::core::config::RuntimeConfig,
+) -> Vec<&'static str> {
+    let mut tools = Vec::new();
+    match module_name {
+        "stream_manager" | "custom_merge" => {
+            tools.push("mkvmerge");
+            if cfg.opus_mode == "always" {
+                tools.push("ffmpeg");
+            }
+        }
+        "set_default" | "edit_metadata" => {
+            tools.push("mkvmerge");
+            tools.push("mkvpropedit");
+        }
+        "sync_subs" => {
+            tools.push("ffsubsync");
+            tools.push("mkvmerge");
+        }
+        "sync_subs_mkv" => {
+            tools.push("mkvmerge");
+            tools.push("mkvextract");
+            tools.push("ffsubsync");
+        }
+        "injection" | "internal_sync" => {
+            tools.push("mkvmerge");
+            tools.push("mkvextract");
+            if cfg.auto_sync_audio || cfg.opus_mode == "always" {
+                tools.push("ffmpeg");
+            }
+            if cfg.auto_sync_subs {
+                tools.push("ffsubsync");
+            }
+        }
+        _ => {}
+    }
+    tools
+}
+
+pub fn verify_required_tools_for_module(
+    module_name: &str,
+    cfg: &crate::core::config::RuntimeConfig,
+) -> Result<(), String> {
+    let required = required_tools_for_module(module_name, cfg);
+    let missing: Vec<&str> = required
+        .into_iter()
+        .filter(|tool| !check_tool_status(tool).found)
+        .collect();
+    if missing.is_empty() {
+        Ok(())
+    } else {
+        Err(format!(
+            "Missing required tool(s) for '{}': {}. Install them or configure their paths in Settings -> External Tools.",
+            module_name,
+            missing.join(", ")
+        ))
+    }
+}
+
 /// Initializes process PATH by prepending all known tool directories.
 pub fn setup_environment() {
     let dirs = get_search_directories();
@@ -673,6 +733,25 @@ mod tests {
                 "--title=SyncForge Preview — Audio: +0ms | Sub: +0ms",
             ]
         );
+    }
+
+    #[test]
+    fn test_required_tools_for_module() {
+        let mut cfg = crate::core::config::RuntimeConfig::default();
+        assert_eq!(required_tools_for_module("custom_merge", &cfg), vec!["mkvmerge"]);
+        assert_eq!(required_tools_for_module("set_default", &cfg), vec!["mkvmerge", "mkvpropedit"]);
+        assert_eq!(required_tools_for_module("sync_subs", &cfg), vec!["ffsubsync", "mkvmerge"]);
+        assert_eq!(required_tools_for_module("sync_subs_mkv", &cfg), vec!["mkvmerge", "mkvextract", "ffsubsync"]);
+        assert_eq!(required_tools_for_module("injection", &cfg), vec!["mkvmerge", "mkvextract", "ffmpeg", "ffsubsync"]);
+
+        cfg.opus_mode = "always".to_string();
+        assert_eq!(required_tools_for_module("stream_manager", &cfg), vec!["mkvmerge", "ffmpeg"]);
+        assert_eq!(required_tools_for_module("custom_merge", &cfg), vec!["mkvmerge", "ffmpeg"]);
+
+        cfg.auto_sync_audio = false;
+        cfg.auto_sync_subs = false;
+        cfg.opus_mode = "off".to_string();
+        assert_eq!(required_tools_for_module("internal_sync", &cfg), vec!["mkvmerge", "mkvextract"]);
     }
 }
 

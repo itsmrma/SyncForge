@@ -301,6 +301,7 @@ export default function App() {
   const currentOverallPercentRef = useRef(0);
   const hoveredFieldRef = useRef(null);
   const [isWindowDragging, setIsWindowDragging] = useState(false);
+  const [nativeDragField, setNativeDragField] = useState(null);
   const dragCounterRef = useRef(0);
   const logBufferRef = useRef('');
   const logRafRef = useRef(null);
@@ -792,12 +793,35 @@ export default function App() {
     });
   };
 
-  const assignDroppedPaths = (droppedList) => {
+  const resolveDropFieldFromPosition = (position) => {
+    if (
+      !position ||
+      typeof position.x !== 'number' ||
+      typeof position.y !== 'number'
+    ) {
+      return null;
+    }
+    const dpr = window.devicePixelRatio || 1;
+    const candidates = [
+      { x: position.x / dpr, y: position.y / dpr },
+      ...(dpr !== 1 ? [{ x: position.x, y: position.y }] : []),
+    ];
+    for (const pt of candidates) {
+      const elements = document.elementsFromPoint(pt.x, pt.y);
+      for (const el of elements) {
+        const field = el?.getAttribute?.('data-drop-field');
+        if (field) return field;
+      }
+    }
+    return null;
+  };
+
+  const assignDroppedPaths = (droppedList, explicitField = null) => {
     if (!droppedList || !droppedList.length || runInFlight.current) return;
     for (const item of droppedList) {
       addRecentPath(item);
     }
-    const hovered = hoveredFieldRef.current;
+    const hovered = explicitField ?? hoveredFieldRef.current;
     if (hovered && selectedMod.needs.includes(hovered)) {
       setPaths((prev) => ({ ...prev, [hovered]: droppedList[0] }));
       if (hovered === 'video' || hovered === 'sub') {
@@ -897,12 +921,22 @@ export default function App() {
           return win.onDragDropEvent((event) => {
             if (event.payload.type === 'enter' || event.payload.type === 'over') {
               setIsWindowDragging(true);
+              const targetField = resolveDropFieldFromPosition(event.payload.position);
+              hoveredFieldRef.current = targetField;
+              setNativeDragField(targetField);
             } else if (event.payload.type === 'leave') {
               setIsWindowDragging(false);
+              hoveredFieldRef.current = null;
+              setNativeDragField(null);
             } else if (event.payload.type === 'drop') {
+              const targetField =
+                resolveDropFieldFromPosition(event.payload.position) ||
+                hoveredFieldRef.current;
               setIsWindowDragging(false);
+              setNativeDragField(null);
+              hoveredFieldRef.current = null;
               if (event.payload.paths?.length) {
-                assignDroppedPathsRef.current(event.payload.paths);
+                assignDroppedPathsRef.current(event.payload.paths, targetField);
               }
             }
           });
@@ -1398,6 +1432,8 @@ export default function App() {
                           error={Boolean(fieldErrors.video)}
                           helperText={fieldErrors.video || undefined}
                           isWindowDragging={isWindowDragging}
+                          isNativeDragOver={nativeDragField === 'video'}
+                          dropField="video"
                           dropZoneLabel="Drop Video Here"
                           recentPaths={recentPaths}
                           onClearRecentPaths={clearRecentPaths}
@@ -1562,6 +1598,8 @@ export default function App() {
                               : 'video'
                         }
                         isWindowDragging={isWindowDragging}
+                        isNativeDragOver={nativeDragField === 'sub'}
+                        dropField="sub"
                         dropZoneLabel={
                           selectedMod.id === 'sync_subs'
                             ? 'Drop Subtitles Here'
@@ -1598,6 +1636,8 @@ export default function App() {
                             : undefined
                         }
                         isWindowDragging={isWindowDragging}
+                        isNativeDragOver={nativeDragField === 'output'}
+                        dropField="output"
                         dropZoneLabel="Drop Output Folder Here"
                         recentPaths={recentPaths}
                         onClearRecentPaths={clearRecentPaths}

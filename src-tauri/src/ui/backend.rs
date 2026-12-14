@@ -19,7 +19,9 @@ use crate::core::utils::{
 use crate::features::custom_merge::run_custom_merge;
 use crate::features::injection::run_injection;
 use crate::features::internal_sync::run_internal_sync;
-use crate::features::stream_manager::{run_set_default_tracks, run_stream_manager};
+use crate::features::stream_manager::{
+    run_edit_track_metadata, run_set_default_tracks, run_stream_manager,
+};
 use crate::features::sub_sync::{run_sync_subs, run_sync_subs_from_mkv};
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -816,6 +818,7 @@ impl Api {
             ("injection", "Waveform Audio Sync & Merge"),
             ("custom_merge", "Direct Track Merge (No Sync)"),
             ("internal_sync", "Self-Sync Audio & Subtitles"),
+            ("edit_metadata", "Edit Track Metadata (Batch)"),
         ];
 
         let mut module_name = requested_module.to_string();
@@ -964,7 +967,7 @@ impl Api {
                         resolved_output_dir = Some(p_out.clone());
                     }
 
-                    if module_name == "set_default" {
+                    if module_name == "set_default" || module_name == "edit_metadata" {
                         st.last_directory_choices = vec![p_vid];
                     } else if module_name == "stream_manager" || module_name == "internal_sync" {
                         st.last_directory_choices = vec![p_vid, p_out];
@@ -989,6 +992,11 @@ impl Api {
             if let Some(custom) = override_fn {
                 custom()?;
             } else {
+                crate::core::processes::verify_required_tools_for_module(
+                    &mod_name_clone,
+                    &crate::core::config::get_config(),
+                )
+                .map_err(TaskError::Message)?;
                 match mod_name_clone.as_str() {
                     "stream_manager" => run_stream_manager()?,
                     "set_default" => run_set_default_tracks()?,
@@ -997,6 +1005,7 @@ impl Api {
                     "injection" => run_injection()?,
                     "custom_merge" => run_custom_merge()?,
                     "internal_sync" => run_internal_sync()?,
+                    "edit_metadata" => run_edit_track_metadata()?,
                     _ => return Err(TaskError::Message("Unknown module.".to_string())),
                 }
             }
