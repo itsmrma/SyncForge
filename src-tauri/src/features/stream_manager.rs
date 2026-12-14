@@ -664,6 +664,30 @@ struct TrackMetadataEdit {
     name: Option<String>,
 }
 
+#[derive(Debug, serde::Deserialize)]
+struct MetadataPromptResponse {
+    #[serde(default)]
+    language: String,
+    #[serde(default)]
+    name: String,
+}
+
+fn parse_metadata_prompt_response(raw: &str) -> (Option<String>, Option<String>) {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return (None, None);
+    }
+    if let Ok(parsed) = serde_json::from_str::<MetadataPromptResponse>(trimmed) {
+        let lang = parsed.language.trim();
+        let name = parsed.name.trim();
+        return (
+            if lang.is_empty() { None } else { Some(lang.to_string()) },
+            if name.is_empty() { None } else { Some(name.to_string()) },
+        );
+    }
+    (Some(trimmed.to_string()), None)
+}
+
 fn build_mkvpropedit_metadata_args(
     write_path: &str,
     edits: &[TrackMetadataEdit],
@@ -775,51 +799,18 @@ pub fn run_edit_track_metadata() -> Result<(), TaskError> {
             };
 
             let label = format_track_label(track);
-            let lang_input = ask_user(
-                &format!(
-                    "New language code for {} (e.g. ita, eng, jpn — leave empty to keep unchanged)",
-                    label
-                ),
+            let meta_raw = ask_user(
+                &format!("Edit metadata for {}", label),
                 AskOptions {
                     tracks: Vec::new(),
-                    kind: "text".to_string(),
+                    kind: "metadata".to_string(),
                     allow_empty: true,
                     allow_skip: false,
                     context: ctx.clone(),
                     files: files.clone(),
                 },
             )?;
-            let language = {
-                let trimmed = lang_input.trim();
-                if trimmed.is_empty() {
-                    None
-                } else {
-                    Some(trimmed.to_string())
-                }
-            };
-
-            let name_input = ask_user(
-                &format!(
-                    "New track name for {} (leave empty to keep unchanged)",
-                    label
-                ),
-                AskOptions {
-                    tracks: Vec::new(),
-                    kind: "text".to_string(),
-                    allow_empty: true,
-                    allow_skip: false,
-                    context: ctx.clone(),
-                    files: files.clone(),
-                },
-            )?;
-            let name = {
-                let trimmed = name_input.trim();
-                if trimmed.is_empty() {
-                    None
-                } else {
-                    Some(trimmed.to_string())
-                }
-            };
+            let (language, name) = parse_metadata_prompt_response(&meta_raw);
 
             if language.is_some() || name.is_some() {
                 edits.push(TrackMetadataEdit {
@@ -898,6 +889,19 @@ mod tests {
                 "--set",
                 "language=jpn",
             ]
+        );
+    }
+
+    #[test]
+    fn test_parse_metadata_prompt_response() {
+        assert_eq!(parse_metadata_prompt_response(""), (None, None));
+        assert_eq!(
+            parse_metadata_prompt_response(r#"{"language":"ita","name":"Italiano"}"#),
+            (Some("ita".to_string()), Some("Italiano".to_string()))
+        );
+        assert_eq!(
+            parse_metadata_prompt_response(r#"{"language":"","name":"Sub ITA"}"#),
+            (None, Some("Sub ITA".to_string()))
         );
     }
 }

@@ -9,9 +9,13 @@ import {
   DialogActions,
   DialogContent,
   DialogTitle,
+  FormControl,
   InputAdornment,
   IconButton,
+  InputLabel,
+  MenuItem,
   Radio,
+  Select,
   TextField,
   Typography,
 } from '@mui/material';
@@ -26,6 +30,28 @@ import StarBorder from '@mui/icons-material/StarBorder';
 import PushPinOutlined from '@mui/icons-material/PushPinOutlined';
 import SwapHoriz from '@mui/icons-material/SwapHoriz';
 import ArrowForward from '@mui/icons-material/ArrowForward';
+
+const LANGUAGE_CODE_OPTIONS = [
+  { code: '', label: 'Keep unchanged' },
+  { code: 'ita', label: 'ita — Italian' },
+  { code: 'eng', label: 'eng — English' },
+  { code: 'jpn', label: 'jpn — Japanese' },
+  { code: 'spa', label: 'spa — Spanish' },
+  { code: 'fra', label: 'fra — French' },
+  { code: 'deu', label: 'deu — German' },
+  { code: 'por', label: 'por — Portuguese' },
+  { code: 'rus', label: 'rus — Russian' },
+  { code: 'zho', label: 'zho — Chinese' },
+  { code: 'kor', label: 'kor — Korean' },
+  { code: 'ara', label: 'ara — Arabic' },
+  { code: 'hin', label: 'hin — Hindi' },
+  { code: 'nld', label: 'nld — Dutch' },
+  { code: 'pol', label: 'pol — Polish' },
+  { code: 'swe', label: 'swe — Swedish' },
+  { code: 'tur', label: 'tur — Turkish' },
+  { code: 'und', label: 'und — Undefined' },
+  { code: '__custom__', label: 'Custom ISO code...' },
+];
 
 const LANG_MAP = {
   it: { codes: ['it', 'ita', 'italian', 'italiano'], label: 'ITA' },
@@ -99,6 +125,9 @@ export default function InputDialog({ request, onResolve, onStop, stopping }) {
     kind === 'multiple' ? tracks.map((t) => t.id) : []
   );
   const [text, setText] = useState('');
+  const [metaLang, setMetaLang] = useState('');
+  const [metaCustomLang, setMetaCustomLang] = useState('');
+  const [metaName, setMetaName] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
   const [showFiles, setShowFiles] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -267,15 +296,21 @@ export default function InputDialog({ request, onResolve, onStop, stopping }) {
 
   const confirm = () =>
     resolve(
-      kind === 'text'
-        ? text
-        : kind === 'single'
-          ? String(selected[0])
-          : selected.length === tracks.length
-            ? ''
-            : selected.length
-              ? selected.join(',')
-              : 'n'
+      kind === 'metadata'
+        ? JSON.stringify({
+            language:
+              metaLang === '__custom__' ? metaCustomLang.trim() : metaLang,
+            name: metaName.trim(),
+          })
+        : kind === 'text'
+          ? text
+          : kind === 'single'
+            ? String(selected[0])
+            : selected.length === tracks.length
+              ? ''
+              : selected.length
+                ? selected.join(',')
+                : 'n'
     );
 
   const renderTrackItem = (track, isAudio) => {
@@ -899,6 +934,52 @@ export default function InputDialog({ request, onResolve, onStop, stopping }) {
             )}
           </Box>
         )}
+        {kind === 'metadata' && (
+          <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2, mt: 1 }}>
+            <FormControl fullWidth size="small" disabled={submitting || stopping}>
+              <InputLabel id="metadata-lang-select-label">Language code</InputLabel>
+              <Select
+                labelId="metadata-lang-select-label"
+                label="Language code"
+                value={metaLang}
+                onChange={(event) => setMetaLang(event.target.value)}
+              >
+                {LANGUAGE_CODE_OPTIONS.map((opt) => (
+                  <MenuItem key={opt.code || 'unchanged'} value={opt.code}>
+                    {opt.label}
+                  </MenuItem>
+                ))}
+              </Select>
+            </FormControl>
+            {metaLang === '__custom__' && (
+              <TextField
+                fullWidth
+                size="small"
+                label="Custom ISO 639-2 code"
+                placeholder="e.g. ita, eng, jpn"
+                value={metaCustomLang}
+                onChange={(event) => setMetaCustomLang(event.target.value)}
+                disabled={submitting || stopping}
+              />
+            )}
+            <TextField
+              fullWidth
+              size="small"
+              label="Track name"
+              placeholder="Leave empty to keep unchanged"
+              value={metaName}
+              onChange={(event) => setMetaName(event.target.value)}
+              disabled={submitting || stopping}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter') {
+                  event.preventDefault();
+                  if (event.isComposing || event.keyCode === 229) return;
+                  confirm();
+                }
+              }}
+            />
+          </Box>
+        )}
         {kind === 'text' && (
           <TextField
             autoFocus
@@ -979,7 +1060,7 @@ export default function InputDialog({ request, onResolve, onStop, stopping }) {
               (kind === 'single' && !selected.length)
             }
           >
-            {kind === 'text' ? 'Continue' : 'Confirm selection'}
+            {kind === 'text' || kind === 'metadata' ? 'Continue' : 'Confirm selection'}
           </Button>
         )}
       </DialogActions>
