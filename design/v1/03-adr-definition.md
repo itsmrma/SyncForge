@@ -14,7 +14,7 @@
 | [REQ.7.2](02-requirements.md#7-open-points-for-the-design) | How are MKV outputs written so cancellation or crash never leaves a half-written target file? | [ADR-0002](adr/ADR-0002.md) |
 | [REQ.7.3](02-requirements.md#7-open-points-for-the-design) | How do the Tauri desktop GUI and headless CLI share the exact same backend orchestration without coupling the CLI binary to WebView/GUI crates? | [ADR-0003](adr/ADR-0003.md) |
 | [REQ.7.4](02-requirements.md#7-open-points-for-the-design) | How are repeated `mkvmerge -J` inspections avoided during batch workflows without serving stale track data after edits? | [ADR-0004](adr/ADR-0004.md) |
-| [REQ.7.5](02-requirements.md#7-open-points-for-the-design) | How do GUI, CLI, and MCP share persistent settings and OpenSubtitles credentials consistently across OSes? | [ADR-0005](adr/ADR-0005.md) |
+| [REQ.7.5](02-requirements.md#7-open-points-for-the-design) | How do GUI and CLI share persistent settings and OpenSubtitles credentials consistently across OSes? | [ADR-0005](adr/ADR-0005.md) |
 | [REQ.7.6](02-requirements.md#7-open-points-for-the-design) | How is mutual exclusion guaranteed between media processing tasks and signed application update installation? | [ADR-0006](adr/ADR-0006.md) |
 | [REQ.7.7](02-requirements.md#7-open-points-for-the-design) | How are external CLI subprocesses terminated cleanly on cancellation across Windows, macOS, and Linux? | No ADR |
 
@@ -46,7 +46,7 @@
 
 ## 3. Shared Orchestration Across GUI and Headless CLI
 
-**Open point:** REQ.7.3 · **From:** FR-09, FR-12, QR-04, CON-01, [OQ.4](01-open-questions-and-answers.md#4-headless-cli-and-mcp-interaction-when-choices-are-omitted)
+**Open point:** REQ.7.3 · **From:** FR-09, FR-12, QR-04, CON-01, [OQ.4](01-open-questions-and-answers.md#4-headless-cli-interaction-when-choices-are-omitted)
 
 *How do the Tauri desktop GUI and headless CLI share the exact same backend orchestration without coupling the CLI binary to WebView/GUI crates?*
 
@@ -72,9 +72,9 @@
 
 **Open point:** REQ.7.5 · **From:** FR-12, FR-13, QR-03, [OQ.5](01-open-questions-and-answers.md#5-shared-user-configuration-and-api-credentials)
 
-*How do GUI, CLI, and MCP share persistent settings and OpenSubtitles credentials consistently across OSes?*
+*How do GUI and CLI share persistent settings and OpenSubtitles credentials consistently across OSes?*
 
-**Why it needs a decision.** Three separate runtimes (Tauri Rust, `syncforge-cli` Rust, and `mcp/` Node.js) must read and write the same user preferences and API keys without diverging.
+**Why it needs a decision.** Both surfaces (Tauri Desktop GUI and standalone `syncforge-cli`) must read and write the same user preferences and API keys without diverging.
 
 **Answered by:** [ADR-0005](adr/ADR-0005.md)
 

@@ -36,9 +36,8 @@ Unlike generic MKV remuxers (such as standard MKVToolNix GUI) that require manua
   5. `injection` (Waveform Audio Sync & Merge): Compute audio delay offsets via pure-Rust FFT cross-correlation, align subtitles, import font attachments, and merge into target container.
   6. `custom_merge` (Direct Track Merge): Direct lossless remux of selected tracks from target and source files without running waveform or subtitle sync.
   7. `internal_sync` (Self-Sync Audio & Subtitles): Synchronize audio delay, subtitle tracks, or both within an existing standalone video file against reference dialogue/speech in-place.
-- **Headless CLI & AI Agent MCP Server**:
-  - Standalone `syncforge-cli` binary (`--no-default-features`) supporting all 7 modules, JSON workflow scripts, and diagnostic subcommands.
-  - Model Context Protocol (`mcp/index.js`) stdio server exposing 20 tools, 3 resources, and 3 prompt templates.
+- **Headless CLI (`syncforge-cli`)**:
+  - Standalone `syncforge-cli` binary (`--no-default-features`) supporting all 7 modules, JSON workflow scripts, OpenSubtitles search/download/auto-sync, track/attachment extraction, Opus conversion, standalone subtitle alignment, episode matching, and diagnostic subcommands.
 - **Safety & Process Control**:
   - Staged atomic muxing using temporary `.syncforge-part-<uuid>.mkv` files to prevent partial or corrupted media writes on cancellation or failure.
   - Process tree lifecycle management with clean interruption of running subprocesses.

@@ -2,7 +2,7 @@
 
 [<- Data Model](05-data-model.md)
 
-**Document:** `design/v1/06-contracts.md` (CTR) · **Answers:** *exactly how do the Desktop GUI, Headless CLI, and MCP Server communicate?*
+**Document:** `design/v1/06-contracts.md` (CTR) · **Answers:** *exactly how do the Desktop GUI and Headless CLI communicate with the backend and external services?*
 
 ---
 
@@ -20,10 +20,8 @@
 | [C-08](#23-c-08---cli-run-module) | CLI | `syncforge-cli run <MODULE>` | Shell / Script / User | `syncforge-cli` |
 | [C-09](#24-c-09---cli-workflow-script) | CLI | `syncforge-cli script <FILE.json>` | Shell / CI / User | `syncforge-cli` |
 | [C-10](#25-c-10---cli-diagnostics-and-config) | CLI | `inspect`, `delay`, `preview`, `tools`, `modules`, `config` | Shell / User | `syncforge-cli` |
-| [C-11](#33-c-11---mcp-inspection-and-diagnostic-tools) | MCP Stdio | Inspection, delay, matching, and preview tools | AI Agent Client | `syncforge-mcp` |
-| [C-12](#34-c-12---mcp-media-processing-and-batch-tools) | MCP Stdio | Track filtering, flagging, sync, merge, Opus, batch tools | AI Agent Client | `syncforge-mcp` |
-| [C-13](#35-c-13---mcp-opensubtitles-tools) | MCP Stdio | Online subtitle search, download, auto-sync, config | AI Agent Client | `syncforge-mcp` |
-| [C-14](#36-c-14---mcp-resources-and-prompts) | MCP Stdio | Read-only resources and prompt templates | AI Agent Client | `syncforge-mcp` |
+| [C-11](#26-c-11---cli-standalone-media-utilities) | CLI | `extract`, `convert-opus`, `sync-sub`, `match` | Shell / Script / User | `syncforge-cli` |
+| [C-12](#27-c-12---cli-opensubtitles-integration) | CLI + HTTPS | `opensubtitles search|download|auto-sync|hash|config` | Shell / User | `syncforge-cli` -> OpenSubtitles REST API v1 |
 
 ---
 
@@ -84,7 +82,7 @@ Shared DTOs (`PathsInput`, `RunResult`, `Track`, `ToolStatus`) are defined in [D
 
 - **Command:** `inspect_media(path: String) -> Result<Value, String>`
 - **Requirements:** FR-09, QR-01
-- **Behavior:** Empty or non-existent path returns `null`. Directory returns `{ kind: "folder", name, video_count, sub_count, tracks }`. File returns `{ kind: "file", name, container, size_bytes, tracks, has_attachments }` using cached `mkv_tools` metadata for `.mkv`.
+- **Behavior:** Empty or non-existent path returns `null`. Directory returns `{ kind: "folder", name, video_count, sub_count, tracks }`. File returns `{ kind: "file", name, container, size_bytes, tracks, has_attachments, attachments_count, attachments }` using cached `mkv_tools` metadata for `.mkv`.
 
 ### 1.7 C-05 - Preview Sync in `mpv`
 
@@ -137,43 +135,25 @@ Shared DTOs (`PathsInput`, `RunResult`, `Track`, `ToolStatus`) are defined in [D
 
 ### 2.5 C-10 - CLI Diagnostics and Config
 
-- **Subcommands:** `inspect <PATH> [--json]`, `delay <REF> <TGT> [--start <TS>] [--duration <DUR>] [--json]`, `preview --target <VIDEO> [...]`, `tools [--json]`, `modules [--json]`, `config [show|path|set|reset]`
+- **Subcommands:** `inspect <PATH> [--json]`, `delay <REF> <TGT> [--start <TS>] [--duration <DUR>] [--json]`, `preview --target <VIDEO> [--dry-run] [...]`, `tools [--json]`, `modules [--json]`, `config [show [--reveal]|path|get <KEY>|set <KEY> <VAL>|reset]`
 - **Requirements:** FR-12, FR-14
 
----
+### 2.6 C-11 - CLI Standalone Media Utilities
 
-## 3. MCP Stdio Server Contracts (AI Agent Client <-> `mcp/index.js`)
-
-### 3.1 Protocol Specifications
-
-| Item | Value |
-|---|---|
-| Transport | Model Context Protocol JSON-RPC 2.0 over `StdioServerTransport` (`mcp/index.js`) |
-| Server identity | `name: "syncforge-mcp"`, version from `mcp/version.js` |
-| Diagnostic logging | Startup and fatal logs written strictly to `stderr`; `stdout` reserved for JSON-RPC frames |
-| Error format | `{ isError: true, content: [{ type: "text", text: "SyncForge Error: <message>" }] }` |
-
-### 3.2 DTOs
-
-Tool arguments are validated against JSON Schemas in `mcp/tools.js`. Tool responses return MCP `content: [{ type: "text", text: ... }]`.
-
-### 3.3 C-11 - MCP Inspection and Diagnostic Tools
-
-- **Tools (`6`):** `syncforge_check_dependencies`, `syncforge_inspect_media`, `syncforge_calculate_audio_delay`, `syncforge_list_modules`, `syncforge_match_episodes`, `syncforge_preview_mpv`.
-- **Requirements:** FR-13, FR-14
-
-### 3.4 C-12 - MCP Media Processing and Batch Tools
-
-- **Tools (`10`):** `syncforge_filter_and_clean_tracks`, `syncforge_set_track_flags`, `syncforge_sync_subtitles`, `syncforge_sync_subs_from_mkv`, `syncforge_wavesync_injection`, `syncforge_merge_tracks`, `syncforge_extract_track`, `syncforge_extract_attachments`, `syncforge_convert_audio_opus`, `syncforge_run_batch` (accepts all 7 `module_id` values).
-- **Requirements:** FR-01..FR-07, FR-13
-
-### 3.5 C-13 - MCP OpenSubtitles Tools
-
-- **Tools (`4`):** `syncforge_search_subtitles_online`, `syncforge_download_subtitle_online`, `syncforge_auto_fetch_and_sync_subtitle`, `syncforge_configure_opensubtitles`.
-- **Requirements:** FR-13, QR-03, CON-05
-
-### 3.6 C-14 - MCP Resources and Prompts
-
-- **Resources (`3`):** `syncforge://modules`, `syncforge://config`, `syncforge://status`.
-- **Prompts (`3`):** `inspect_and_clean_mkv`, `sync_and_embed_subtitles`, `waveform_audio_sync`.
+- **Subcommands:**
+  - `extract track -v <MKV> --track <ID|LANG> -o <OUT_FILE> [--json]`
+  - `extract attachments -v <MKV> -o <OUT_DIR> [--json]`
+  - `convert-opus -i <INPUT> -o <OUT.opus> [--bitrate <KBPS>] [--downmix|--no-downmix] [--audio-index <N>] [--json]`
+  - `sync-sub -v <VIDEO> -s <SUB> -o <OUT_SUB> [--max-offset <SEC>] [--json]`
+  - `match -v <TARGET> -s <SOURCE> [--json]`
 - **Requirements:** FR-13
+
+### 2.7 C-12 - CLI OpenSubtitles Integration
+
+- **Subcommands (`opensubtitles` / `osub`):**
+  - `search [--query <Q>] [--file <VIDEO>] [--languages <LANGS>] [--imdb-id <ID>] [--tmdb-id <ID>] [--season <N>] [--episode <N>] [--type movie|episode|all] [--hearing-impaired include|exclude|only] [--order-by download_count|ratings|upload_date] [--page <N>] [--api-key <KEY>] [--token <TOKEN>] [--json]`
+  - `download --file-id <ID> -o <PATH> [--format srt|vtt] [--api-key <KEY>] [--token <TOKEN>] [--json]`
+  - `auto-sync -v <VIDEO> -o <OUT_SUB> [--languages <LANGS>] [--max-offset <SEC>] [--no-sync] [--api-key <KEY>] [--token <TOKEN>] [--json]`
+  - `hash <FILE> [--json]`
+  - `config [--api-key <KEY>] [--token <TOKEN>] [--json]`
+- **Requirements:** FR-13, QR-03, CON-03, CON-05

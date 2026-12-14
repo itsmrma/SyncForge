@@ -729,11 +729,23 @@ impl Api {
             } else {
                 Vec::new()
             };
-            let has_attach = if ext == "MKV" {
-                crate::core::mkv_tools::has_attachments(trimmed).unwrap_or(false)
+            let raw_attachments = if ext == "MKV" {
+                crate::core::mkv_tools::get_attachments_info(trimmed).unwrap_or_default()
             } else {
-                false
+                Vec::new()
             };
+            let attachments: Vec<Value> = raw_attachments
+                .iter()
+                .map(|a| {
+                    json!({
+                        "id": a.get("id").and_then(|v| v.as_i64()),
+                        "filename": a.get("file_name").and_then(|v| v.as_str()),
+                        "mime_type": a.get("content_type").and_then(|v| v.as_str()),
+                        "size_bytes": a.get("size").and_then(|v| v.as_u64()),
+                    })
+                })
+                .collect();
+            let has_attach = !attachments.is_empty();
             return Ok(json!({
                 "kind": "file",
                 "name": file_name,
@@ -741,6 +753,8 @@ impl Api {
                 "size_bytes": size_bytes,
                 "tracks": tracks,
                 "has_attachments": has_attach,
+                "attachments_count": attachments.len(),
+                "attachments": attachments,
             }));
         }
         Ok(json!(null))

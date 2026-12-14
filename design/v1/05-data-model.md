@@ -148,7 +148,7 @@ erDiagram
 
 ## 3. Data Ownership
 
-- **User configuration (`config.json`)**: Owned by the local user across GUI (`save_settings`), CLI (`syncforge-cli config`), and MCP (`syncforge_configure_opensubtitles`). Persisted on disk; never stored inside the repository.
+- **User configuration (`config.json`)**: Owned by the local user across GUI (`save_settings`) and CLI (`syncforge-cli config` / `syncforge-cli opensubtitles config`). Persisted on disk; never stored inside the repository.
 - **Runtime execution state (`ApiInner`: `run_lock`, `active_task`, `repeat_state`, `METADATA_CACHE`)**: Owned exclusively in memory by the Rust backend process for the lifetime of the app or CLI run.
 - **Media files and `.syncforge-part-<uuid>.mkv` staging files**: Owned by the local filesystem; SyncForge only publishes a final `.mkv` atomically after `mkvmerge` succeeds and never deletes user source files.
 
@@ -159,7 +159,7 @@ erDiagram
 ### 4.1 User Configuration (`config.json`)
 
 - **Path**: `~/.config/syncforge/config.json` (Linux/macOS) or `%APPDATA%\syncforge\config.json` (Windows).
-- **Read/Written by**: `load_user_config()` / `save_user_config()` (`src-tauri/src/core/config.rs`) and `mcp/opensubtitles.js`.
+- **Read/Written by**: `load_user_config()` / `save_user_config()` (`src-tauri/src/core/config.rs`) and `core/opensubtitles.rs`.
 
 ```json
 {

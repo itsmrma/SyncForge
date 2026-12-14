@@ -9,9 +9,19 @@ use serde_json::{json, Value};
 use tempfile::Builder;
 
 use crate::core::audio_sync::{extract_audio_segment, find_audio_delay};
-use crate::core::config::{get_config_path, load_user_config, save_user_config};
-use crate::core::processes::{check_all_tools, preview_sync_mpv, setup_environment};
-use crate::core::utils::set_log_to_stderr;
+use crate::core::config::{get_config_path, load_user_config, save_user_config, SUB_EXT, VIDEO_EXT};
+use crate::core::matcher::{match_episodes, EpisodeMatchResult};
+use crate::core::mkv_tools::{get_attachments_info, get_tracks_info};
+use crate::core::opensubtitles::{
+    auto_fetch_and_sync, compute_movie_hash, download_subtitle, get_credentials_status,
+    mask_secret, save_credentials, search_subtitles, AutoFetchParams, DownloadParams,
+    SearchParams,
+};
+use crate::core::processes::{
+    build_mpv_preview_args, capture_command, check_all_tools, preview_sync_mpv,
+    resolve_executable, setup_environment,
+};
+use crate::core::utils::{build_ffsubsync_args, get_files_recursive, set_log_to_stderr};
 use crate::ui::backend::{Api, FrontendBridge, PathsInput, RunResult, VERSION};
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -101,6 +111,33 @@ pub struct CliRunOptions {
     pub sync_audio: Option<bool>,
     #[serde(default)]
     pub sync_subs: Option<bool>,
+}
+
+pub fn is_cli_subcommand(arg: &str) -> bool {
+    matches!(
+        arg,
+        "run"
+            | "script"
+            | "inspect"
+            | "delay"
+            | "preview"
+            | "tools"
+            | "modules"
+            | "config"
+            | "opensubtitles"
+            | "osub"
+            | "extract"
+            | "convert-opus"
+            | "opus"
+            | "sync-sub"
+            | "match"
+            | "help"
+            | "-h"
+            | "--help"
+            | "version"
+            | "-V"
+            | "--version"
+    ) || normalize_module_id(arg).is_some()
 }
 
 pub fn normalize_module_id(raw: &str) -> Option<&'static str> {
@@ -835,16 +872,21 @@ USAGE:
   syncforge-cli script <FILE.json> [--json]
 
 SUBCOMMANDS:
-  run <MODULE>       Execute one of the 7 media processing modules
-  script <FILE.json> Execute a single job or multi-step workflow from a JSON script file
-  inspect <PATH>     Inspect media container tracks, codecs, flags, or folder summary
-  delay <REF> <TGT>  Calculate exact audio delay (ms) between two media files via FFT
-  preview            Launch mpv synchronization preview with custom audio/subtitle delays
-  tools              Check status and paths of external CLI tools (mkvmerge, ffmpeg, ffsubsync, mpv)
-  modules            List all available processing modules and their applicable flags
-  config             View or modify persistent SyncForge user configuration
-  help               Show this help message
-  version            Show version information
+  run <MODULE>         Execute one of the 7 media processing modules
+  script <FILE.json>   Execute a single job or multi-step workflow from a JSON script file
+  inspect <PATH>       Inspect media container tracks, codecs, flags, attachments, or folder summary
+  delay <REF> <TGT>    Calculate exact audio delay (ms) between two media files via FFT
+  preview              Launch mpv synchronization preview (or --dry-run to print command)
+  opensubtitles        Search, download, hash, configure, or auto-sync subtitles via OpenSubtitles.com [alias: osub]
+  extract              Extract a track (`extract track`) or font attachments (`extract attachments`) from MKV
+  convert-opus         Convert an audio track/media file to Opus (.opus) via FFmpeg [alias: opus]
+  sync-sub             Synchronize an external subtitle file (.srt/.ass) to a video via ffsubsync
+  match                Match target and source episode files across paths or directories
+  tools                Check status and paths of external CLI tools (mkvmerge, ffmpeg, ffsubsync, mpv)
+  modules              List all available processing modules and their applicable flags
+  config               View or modify persistent SyncForge user configuration
+  help                 Show this help message
+  version              Show version information
 
 MODULES (for `syncforge-cli run <MODULE>`):
   stream_manager     Remove & Filter Tracks (+ optional Opus conversion) [alias: filter]
@@ -906,6 +948,11 @@ EXAMPLES:
   syncforge-cli run injection -v ./bdrip -s ./webdl -o ./muxed --keep-target-audio --import-audio --audio-track ita --import-subs --sub-track ita -y
   syncforge-cli script workflow.json
   syncforge-cli inspect ./movie.mkv --json
+  syncforge-cli opensubtitles search -f ./movie.mkv -l it,en --json
+  syncforge-cli opensubtitles auto-sync -v ./movie.mkv -o ./movie.it.srt -l it
+  syncforge-cli extract attachments -v ./episode.mkv -o ./fonts
+  syncforge-cli convert-opus -i ./episode.mkv -o ./audio.opus --bitrate 128
+  syncforge-cli match -v ./BDRip -s ./Subs --json
   syncforge-cli tools",
         version = VERSION
     );
@@ -1302,11 +1349,16 @@ pub fn run_cli_args(args: &[String]) -> i32 {
                                 val.get("sub_count").and_then(|v| v.as_u64()).unwrap_or(0)
                             );
                         } else {
+                            let att_count = val
+                                .get("attachments_count")
+                                .and_then(|v| v.as_u64())
+                                .unwrap_or(0);
                             println!(
-                                "  Container: {} | Size: {} bytes | Attachments: {}",
+                                "  Container: {} | Size: {} bytes | Attachments: {} ({})",
                                 val.get("container").and_then(|v| v.as_str()).unwrap_or("Unknown"),
                                 val.get("size_bytes").and_then(|v| v.as_u64()).unwrap_or(0),
-                                val.get("has_attachments").and_then(|v| v.as_bool()).unwrap_or(false)
+                                val.get("has_attachments").and_then(|v| v.as_bool()).unwrap_or(false),
+                                att_count
                             );
                         }
                         if let Some(tracks) = val.get("tracks").and_then(|v| v.as_array()) {
@@ -1443,6 +1495,7 @@ pub fn run_cli_args(args: &[String]) -> i32 {
             let mut sub_file: Option<String> = None;
             let mut sub_delay: Option<i64> = None;
             let mut start_time: Option<String> = None;
+            let mut dry_run = false;
             let mut json_out = false;
 
             let mut i = 1;
@@ -1484,6 +1537,7 @@ pub fn run_cli_args(args: &[String]) -> i32 {
                             start_time = Some(args[i].clone());
                         }
                     }
+                    "--dry-run" | "--print-only" => dry_run = true,
                     "--json" => json_out = true,
                     other => {
                         if target.is_empty() && !other.starts_with('-') {
@@ -1494,8 +1548,37 @@ pub fn run_cli_args(args: &[String]) -> i32 {
                 i += 1;
             }
             if target.is_empty() {
-                eprintln!("Error: Usage: syncforge-cli preview --target <VIDEO> [--audio <FILE>] [--audio-delay <MS>] [--sub <FILE>] [--sub-delay <MS>] [--start <HH:MM:SS>]");
+                eprintln!("Error: Usage: syncforge-cli preview --target <VIDEO> [--audio <FILE>] [--audio-delay <MS>] [--sub <FILE>] [--sub-delay <MS>] [--start <HH:MM:SS>] [--dry-run] [--json]");
                 return 2;
+            }
+            if dry_run {
+                let preview_args = build_mpv_preview_args(
+                    &target,
+                    audio_file.as_deref(),
+                    audio_delay,
+                    sub_file.as_deref(),
+                    sub_delay,
+                    start_time.as_deref(),
+                );
+                let resolved_mpv = resolve_executable("mpv");
+                let mpv_installed = Path::new(&resolved_mpv).is_file();
+                let mut full_cmd = vec![resolved_mpv];
+                full_cmd.extend(preview_args);
+                if json_out {
+                    println!(
+                        "{}",
+                        serde_json::to_string_pretty(&json!({
+                            "status": "command_generated",
+                            "command": full_cmd.join(" "),
+                            "args": full_cmd,
+                            "mpv_installed": mpv_installed,
+                        }))
+                        .unwrap()
+                    );
+                } else {
+                    println!("{}", full_cmd.join(" "));
+                }
+                return 0;
             }
             match preview_sync_mpv(
                 &target,
@@ -1544,6 +1627,20 @@ pub fn run_cli_args(args: &[String]) -> i32 {
                         0
                     }
                 }
+                "get" => {
+                    let Some(key) = args.get(2) else {
+                        eprintln!("Error: Usage: syncforge-cli config get <KEY>");
+                        return 2;
+                    };
+                    let cfg = load_user_config();
+                    if let Some(val) = cfg.get(key) {
+                        println!("{}", serde_json::to_string_pretty(val).unwrap());
+                        0
+                    } else {
+                        eprintln!("Error: Key '{}' not found in configuration.", key);
+                        1
+                    }
+                }
                 "set" => {
                     if args.len() < 4 {
                         eprintln!("Error: Usage: syncforge-cli config set <KEY> <VALUE>");
@@ -1576,12 +1673,21 @@ pub fn run_cli_args(args: &[String]) -> i32 {
                     }
                 }
                 _ => {
-                    let cfg = load_user_config();
+                    let reveal = args[1..].iter().any(|a| a == "--reveal");
+                    let mut cfg = load_user_config();
+                    if !reveal {
+                        mask_config_secrets(&mut cfg);
+                    }
                     println!("{}", serde_json::to_string_pretty(&cfg).unwrap());
                     0
                 }
             }
         }
+        "opensubtitles" | "osub" => run_opensubtitles_cli(&args[1..]),
+        "extract" => run_extract_cli(&args[1..]),
+        "convert-opus" | "opus" => run_convert_opus_cli(&args[1..]),
+        "sync-sub" => run_sync_sub_cli(&args[1..]),
+        "match" => run_match_cli(&args[1..]),
         "script" => {
             let mut script_path = String::new();
             let mut json_out = false;
@@ -1688,6 +1794,1090 @@ pub fn run_cli_args(args: &[String]) -> i32 {
             }
         }
     }
+}
+
+fn mask_config_secrets(cfg: &mut Value) {
+    if let Some(obj) = cfg.as_object_mut() {
+        for key in ["opensubtitles_api_key", "opensubtitles_token"] {
+            if let Some(val) = obj.get(key).and_then(|v| v.as_str()).map(str::to_string) {
+                if !val.trim().is_empty() {
+                    obj.insert(key.to_string(), json!(mask_secret(&val)));
+                }
+            }
+        }
+    }
+}
+
+fn print_opensubtitles_help() {
+    println!(
+        "syncforge-cli opensubtitles — OpenSubtitles.com Search, Download, Hash & Auto-Sync
+
+USAGE:
+  syncforge-cli opensubtitles <ACTION> [OPTIONS]
+
+ACTIONS:
+  search       Search OpenSubtitles.com by query, file moviehash, IMDb/TMDb ID, or episode
+  download     Download a subtitle file by --file-id
+  auto-sync    Hash/query video, download best subtitle, and align via ffsubsync
+  hash <FILE>  Compute the 64-bit OpenSubtitles moviehash and byte size for a video file
+  config       View status or save OpenSubtitles API key / user token in config.json
+
+EXAMPLES:
+  syncforge-cli opensubtitles search -f ./movie.mkv -l it,en --json
+  syncforge-cli opensubtitles search -q \"The Matrix\" --imdb-id tt0133093 -l en
+  syncforge-cli opensubtitles download --file-id 123456 -o ./movie.it.srt
+  syncforge-cli opensubtitles auto-sync -v ./movie.mkv -o ./movie.it.srt -l it --max-offset 60
+  syncforge-cli opensubtitles hash ./movie.mkv --json
+  syncforge-cli opensubtitles config --api-key YOUR_KEY"
+    );
+}
+
+fn run_opensubtitles_cli(args: &[String]) -> i32 {
+    if args.is_empty() || matches!(args[0].as_str(), "-h" | "--help" | "help") {
+        print_opensubtitles_help();
+        return 0;
+    }
+
+    let action = args[0].as_str();
+    let rest = &args[1..];
+
+    match action {
+        "hash" => {
+            let mut file_path = String::new();
+            let mut json_out = false;
+            for a in rest {
+                if a == "--json" {
+                    json_out = true;
+                } else if file_path.is_empty() && !a.starts_with('-') {
+                    file_path = a.clone();
+                }
+            }
+            if file_path.is_empty() {
+                eprintln!("Error: Usage: syncforge-cli opensubtitles hash <FILE> [--json]");
+                return 2;
+            }
+            match compute_movie_hash(Path::new(&file_path)) {
+                Ok(h) => {
+                    if json_out {
+                        println!("{}", serde_json::to_string_pretty(&h).unwrap());
+                    } else {
+                        println!("moviehash: {}", h.moviehash);
+                        println!("moviebytesize: {}", h.moviebytesize);
+                    }
+                    0
+                }
+                Err(e) => {
+                    eprintln!("Error: {}", e);
+                    1
+                }
+            }
+        }
+        "config" => {
+            let mut api_key: Option<String> = None;
+            let mut user_token: Option<String> = None;
+            let mut json_out = false;
+
+            let mut i = 0;
+            while i < rest.len() {
+                match rest[i].as_str() {
+                    "--api-key" => {
+                        if i + 1 >= rest.len() {
+                            eprintln!("Error: Missing value for --api-key");
+                            return 2;
+                        }
+                        i += 1;
+                        api_key = Some(rest[i].clone());
+                    }
+                    "--token" | "--user-token" => {
+                        if i + 1 >= rest.len() {
+                            eprintln!("Error: Missing value for --token");
+                            return 2;
+                        }
+                        i += 1;
+                        user_token = Some(rest[i].clone());
+                    }
+                    "--json" => json_out = true,
+                    other => {
+                        eprintln!("Error: Unknown option '{}' for opensubtitles config", other);
+                        return 2;
+                    }
+                }
+                i += 1;
+            }
+
+            if api_key.is_none() && user_token.is_none() {
+                let status = get_credentials_status();
+                if json_out {
+                    println!("{}", serde_json::to_string_pretty(&status).unwrap());
+                } else {
+                    println!(
+                        "OpenSubtitles Configured: {} (key: {}, token: {})",
+                        status["api_key_configured"].as_bool().unwrap_or(false),
+                        status["key_preview"].as_str().unwrap_or("none"),
+                        status["user_token_configured"].as_bool().unwrap_or(false)
+                    );
+                }
+                return 0;
+            }
+
+            match save_credentials(api_key.as_deref(), user_token.as_deref()) {
+                Ok(res) => {
+                    if json_out {
+                        println!("{}", serde_json::to_string_pretty(&res).unwrap());
+                    } else {
+                        println!(
+                            "OpenSubtitles credentials saved ({}).",
+                            res["config_path"].as_str().unwrap_or("config.json")
+                        );
+                    }
+                    0
+                }
+                Err(e) => {
+                    eprintln!("Error saving OpenSubtitles credentials: {}", e);
+                    1
+                }
+            }
+        }
+        "search" => {
+            let mut params = SearchParams::default();
+            let mut json_out = false;
+
+            let mut i = 0;
+            while i < rest.len() {
+                let next = |idx: &mut usize, flag: &str| -> Result<String, i32> {
+                    if *idx + 1 >= rest.len() {
+                        eprintln!("Error: Missing value for '{}'", flag);
+                        return Err(2);
+                    }
+                    *idx += 1;
+                    Ok(rest[*idx].clone())
+                };
+                match rest[i].as_str() {
+                    "-q" | "--query" => match next(&mut i, "-q/--query") {
+                        Ok(v) => params.query = Some(v),
+                        Err(c) => return c,
+                    },
+                    "-f" | "--file" | "-v" | "--video" => match next(&mut i, "-f/--file") {
+                        Ok(v) => params.file_path = Some(v),
+                        Err(c) => return c,
+                    },
+                    "-l" | "--languages" | "--lang" => match next(&mut i, "-l/--languages") {
+                        Ok(v) => params.languages = Some(v),
+                        Err(c) => return c,
+                    },
+                    "--imdb-id" => match next(&mut i, "--imdb-id") {
+                        Ok(v) => params.imdb_id = Some(v),
+                        Err(c) => return c,
+                    },
+                    "--tmdb-id" => match next(&mut i, "--tmdb-id") {
+                        Ok(v) => match v.parse::<u64>() {
+                            Ok(n) => params.tmdb_id = Some(n),
+                            Err(_) => {
+                                eprintln!("Error: Invalid --tmdb-id '{}'", v);
+                                return 2;
+                            }
+                        },
+                        Err(c) => return c,
+                    },
+                    "--season" => match next(&mut i, "--season") {
+                        Ok(v) => match v.parse::<u32>() {
+                            Ok(n) => params.season_number = Some(n),
+                            Err(_) => {
+                                eprintln!("Error: Invalid --season '{}'", v);
+                                return 2;
+                            }
+                        },
+                        Err(c) => return c,
+                    },
+                    "--episode" => match next(&mut i, "--episode") {
+                        Ok(v) => match v.parse::<u32>() {
+                            Ok(n) => params.episode_number = Some(n),
+                            Err(_) => {
+                                eprintln!("Error: Invalid --episode '{}'", v);
+                                return 2;
+                            }
+                        },
+                        Err(c) => return c,
+                    },
+                    "--type" => match next(&mut i, "--type") {
+                        Ok(v) => params.media_type = Some(v),
+                        Err(c) => return c,
+                    },
+                    "--hearing-impaired" => match next(&mut i, "--hearing-impaired") {
+                        Ok(v) => params.hearing_impaired = Some(v),
+                        Err(c) => return c,
+                    },
+                    "--order-by" => match next(&mut i, "--order-by") {
+                        Ok(v) => params.order_by = Some(v),
+                        Err(c) => return c,
+                    },
+                    "--page" => match next(&mut i, "--page") {
+                        Ok(v) => match v.parse::<u32>() {
+                            Ok(n) => params.page = Some(n),
+                            Err(_) => {
+                                eprintln!("Error: Invalid --page '{}'", v);
+                                return 2;
+                            }
+                        },
+                        Err(c) => return c,
+                    },
+                    "--api-key" => match next(&mut i, "--api-key") {
+                        Ok(v) => params.api_key = Some(v),
+                        Err(c) => return c,
+                    },
+                    "--token" | "--user-token" => match next(&mut i, "--token") {
+                        Ok(v) => params.user_token = Some(v),
+                        Err(c) => return c,
+                    },
+                    "--json" => json_out = true,
+                    other => {
+                        if params.query.is_none() && !other.starts_with('-') {
+                            params.query = Some(other.to_string());
+                        } else {
+                            eprintln!("Error: Unknown option '{}'", other);
+                            return 2;
+                        }
+                    }
+                }
+                i += 1;
+            }
+
+            if params.query.is_none()
+                && params.file_path.is_none()
+                && params.imdb_id.is_none()
+                && params.tmdb_id.is_none()
+            {
+                eprintln!("Error: Provide at least one of --query, --file, --imdb-id, or --tmdb-id.");
+                return 2;
+            }
+
+            match search_subtitles(&params, None) {
+                Ok(res) => {
+                    if json_out {
+                        println!("{}", serde_json::to_string_pretty(&res).unwrap());
+                    } else {
+                        println!("Found {} subtitle(s) (page {}):", res.total_count, res.page);
+                        for s in &res.subtitles {
+                            println!(
+                                "  [file_id: {}] {} | {} | DL: {} | {} ({})",
+                                s.file_id.map(|id| id.to_string()).unwrap_or_else(|| "-".to_string()),
+                                s.language.as_deref().unwrap_or("?"),
+                                s.format.as_deref().unwrap_or("srt"),
+                                s.download_count.unwrap_or(0),
+                                s.file_name.as_deref().or(s.release.as_deref()).unwrap_or("unnamed"),
+                                s.movie_name.as_deref().unwrap_or("")
+                            );
+                        }
+                    }
+                    0
+                }
+                Err(e) => {
+                    eprintln!("Error: {}", e);
+                    1
+                }
+            }
+        }
+        "download" => {
+            let mut file_id: Option<u64> = None;
+            let mut output_path = String::new();
+            let mut sub_format: Option<String> = None;
+            let mut api_key: Option<String> = None;
+            let mut user_token: Option<String> = None;
+            let mut json_out = false;
+
+            let mut i = 0;
+            while i < rest.len() {
+                match rest[i].as_str() {
+                    "--file-id" => {
+                        if i + 1 >= rest.len() {
+                            eprintln!("Error: Missing value for --file-id");
+                            return 2;
+                        }
+                        i += 1;
+                        match rest[i].parse::<u64>() {
+                            Ok(n) => file_id = Some(n),
+                            Err(_) => {
+                                eprintln!("Error: Invalid --file-id '{}'", rest[i]);
+                                return 2;
+                            }
+                        }
+                    }
+                    "-o" | "--output" => {
+                        if i + 1 >= rest.len() {
+                            eprintln!("Error: Missing value for -o/--output");
+                            return 2;
+                        }
+                        i += 1;
+                        output_path = rest[i].clone();
+                    }
+                    "--format" => {
+                        if i + 1 >= rest.len() {
+                            eprintln!("Error: Missing value for --format");
+                            return 2;
+                        }
+                        i += 1;
+                        sub_format = Some(rest[i].clone());
+                    }
+                    "--api-key" => {
+                        if i + 1 >= rest.len() {
+                            eprintln!("Error: Missing value for --api-key");
+                            return 2;
+                        }
+                        i += 1;
+                        api_key = Some(rest[i].clone());
+                    }
+                    "--token" | "--user-token" => {
+                        if i + 1 >= rest.len() {
+                            eprintln!("Error: Missing value for --token");
+                            return 2;
+                        }
+                        i += 1;
+                        user_token = Some(rest[i].clone());
+                    }
+                    "--json" => json_out = true,
+                    other => {
+                        eprintln!("Error: Unknown option '{}'", other);
+                        return 2;
+                    }
+                }
+                i += 1;
+            }
+
+            let Some(fid) = file_id else {
+                eprintln!("Error: Usage: syncforge-cli opensubtitles download --file-id <ID> -o <PATH> [--format srt|vtt] [--json]");
+                return 2;
+            };
+            if output_path.is_empty() {
+                eprintln!("Error: Missing -o/--output path.");
+                return 2;
+            }
+
+            match download_subtitle(
+                &DownloadParams {
+                    file_id: fid,
+                    output_path,
+                    sub_format,
+                    api_key,
+                    user_token,
+                },
+                None,
+            ) {
+                Ok(res) => {
+                    if json_out {
+                        println!("{}", serde_json::to_string_pretty(&res).unwrap());
+                    } else {
+                        println!(
+                            "Downloaded subtitle to {} (remaining quota: {})",
+                            res.output_path,
+                            res.remaining_quota
+                                .map(|q| q.to_string())
+                                .unwrap_or_else(|| "unknown".to_string())
+                        );
+                    }
+                    0
+                }
+                Err(e) => {
+                    eprintln!("Error: {}", e);
+                    1
+                }
+            }
+        }
+        "auto-sync" => {
+            let mut video_path = String::new();
+            let mut output_sub_path = String::new();
+            let mut languages: Option<String> = None;
+            let mut max_offset_seconds: Option<i64> = None;
+            let mut skip_sync = false;
+            let mut api_key: Option<String> = None;
+            let mut user_token: Option<String> = None;
+            let mut json_out = false;
+
+            let mut i = 0;
+            while i < rest.len() {
+                match rest[i].as_str() {
+                    "-v" | "--video" | "-f" | "--file" => {
+                        if i + 1 >= rest.len() {
+                            eprintln!("Error: Missing value for {}", rest[i]);
+                            return 2;
+                        }
+                        i += 1;
+                        video_path = rest[i].clone();
+                    }
+                    "-o" | "--output" => {
+                        if i + 1 >= rest.len() {
+                            eprintln!("Error: Missing value for -o/--output");
+                            return 2;
+                        }
+                        i += 1;
+                        output_sub_path = rest[i].clone();
+                    }
+                    "-l" | "--languages" | "--lang" => {
+                        if i + 1 >= rest.len() {
+                            eprintln!("Error: Missing value for -l/--languages");
+                            return 2;
+                        }
+                        i += 1;
+                        languages = Some(rest[i].clone());
+                    }
+                    "--max-offset" => {
+                        if i + 1 >= rest.len() {
+                            eprintln!("Error: Missing value for --max-offset");
+                            return 2;
+                        }
+                        i += 1;
+                        match rest[i].parse::<i64>() {
+                            Ok(n) => max_offset_seconds = Some(n),
+                            Err(_) => {
+                                eprintln!("Error: Invalid --max-offset '{}'", rest[i]);
+                                return 2;
+                            }
+                        }
+                    }
+                    "--no-sync" | "--skip-sync" => skip_sync = true,
+                    "--api-key" => {
+                        if i + 1 >= rest.len() {
+                            eprintln!("Error: Missing value for --api-key");
+                            return 2;
+                        }
+                        i += 1;
+                        api_key = Some(rest[i].clone());
+                    }
+                    "--token" | "--user-token" => {
+                        if i + 1 >= rest.len() {
+                            eprintln!("Error: Missing value for --token");
+                            return 2;
+                        }
+                        i += 1;
+                        user_token = Some(rest[i].clone());
+                    }
+                    "--json" => json_out = true,
+                    other => {
+                        eprintln!("Error: Unknown option '{}'", other);
+                        return 2;
+                    }
+                }
+                i += 1;
+            }
+
+            if video_path.is_empty() || output_sub_path.is_empty() {
+                eprintln!("Error: Usage: syncforge-cli opensubtitles auto-sync -v <VIDEO> -o <OUT_SUB> [-l it,en] [--max-offset 60] [--no-sync] [--json]");
+                return 2;
+            }
+            if json_out {
+                set_log_to_stderr(true);
+            }
+
+            match auto_fetch_and_sync(
+                &AutoFetchParams {
+                    video_path,
+                    output_sub_path,
+                    languages,
+                    max_offset_seconds,
+                    skip_sync,
+                    api_key,
+                    user_token,
+                },
+                None,
+            ) {
+                Ok(res) => {
+                    if json_out {
+                        println!("{}", serde_json::to_string_pretty(&res).unwrap());
+                    } else if res.status == "not_found" {
+                        println!("{}", res.message.as_deref().unwrap_or("No subtitles found."));
+                    } else {
+                        println!(
+                            "Subtitle saved to {}",
+                            res.synchronized_output.as_deref().unwrap_or("")
+                        );
+                    }
+                    0
+                }
+                Err(e) => {
+                    eprintln!("Error: {}", e);
+                    1
+                }
+            }
+        }
+        other => {
+            eprintln!(
+                "Error: Unknown opensubtitles action '{}'. Run `syncforge-cli opensubtitles --help`.",
+                other
+            );
+            2
+        }
+    }
+}
+
+fn run_extract_cli(args: &[String]) -> i32 {
+    if args.is_empty() || matches!(args[0].as_str(), "-h" | "--help" | "help") {
+        println!(
+            "Usage:
+  syncforge-cli extract track -v <MKV> --track <ID|LANG> -o <OUT_FILE> [--json]
+  syncforge-cli extract attachments -v <MKV> -o <OUT_DIR> [--json]"
+        );
+        return 0;
+    }
+
+    let action = args[0].as_str();
+    let rest = &args[1..];
+    match action {
+        "track" => {
+            let mut mkv_file = String::new();
+            let mut track_spec = String::new();
+            let mut output_path = String::new();
+            let mut json_out = false;
+
+            let mut i = 0;
+            while i < rest.len() {
+                match rest[i].as_str() {
+                    "-v" | "--video" | "-i" | "--input" => {
+                        if i + 1 < rest.len() {
+                            i += 1;
+                            mkv_file = rest[i].clone();
+                        }
+                    }
+                    "-t" | "--track" => {
+                        if i + 1 < rest.len() {
+                            i += 1;
+                            track_spec = rest[i].clone();
+                        }
+                    }
+                    "-o" | "--output" => {
+                        if i + 1 < rest.len() {
+                            i += 1;
+                            output_path = rest[i].clone();
+                        }
+                    }
+                    "--json" => json_out = true,
+                    other => {
+                        eprintln!("Error: Unknown option '{}'", other);
+                        return 2;
+                    }
+                }
+                i += 1;
+            }
+
+            if mkv_file.is_empty() || track_spec.is_empty() || output_path.is_empty() {
+                eprintln!("Error: Usage: syncforge-cli extract track -v <MKV> --track <ID|LANG> -o <OUT_FILE> [--json]");
+                return 2;
+            }
+
+            let resolved_id = if track_spec.trim().chars().all(|c| c.is_ascii_digit()) {
+                track_spec.trim().to_string()
+            } else {
+                match get_tracks_info(&mkv_file) {
+                    Ok(tracks) => {
+                        let vals: Vec<Value> = tracks
+                            .into_iter()
+                            .filter_map(|t| serde_json::to_value(t).ok())
+                            .collect();
+                        let id_str = resolve_track_spec(&track_spec, &vals, false);
+                        if id_str.is_empty() || !id_str.chars().all(|c| c.is_ascii_digit()) {
+                            eprintln!("Error: Could not resolve track '{}' in {}", track_spec, mkv_file);
+                            return 1;
+                        }
+                        id_str
+                    }
+                    Err(e) => {
+                        eprintln!("Error inspecting '{}': {}", mkv_file, e);
+                        return 1;
+                    }
+                }
+            };
+
+            let out_p = Path::new(&output_path);
+            if let Some(parent) = out_p.parent() {
+                if !parent.as_os_str().is_empty() {
+                    if let Err(e) = fs::create_dir_all(parent) {
+                        eprintln!("Error creating output directory: {}", e);
+                        return 1;
+                    }
+                }
+            }
+
+            let cmd = vec![
+                "mkvextract".to_string(),
+                mkv_file.clone(),
+                "tracks".to_string(),
+                format!("{}:{}", resolved_id, output_path),
+            ];
+            match capture_command(&cmd, out_p.parent()) {
+                Ok(completed) if completed.returncode == 0 || completed.returncode == 1 => {
+                    let log = format!("{}\n{}", completed.stdout, completed.stderr).trim().to_string();
+                    if json_out {
+                        println!(
+                            "{}",
+                            serde_json::to_string_pretty(&json!({
+                                "status": "ok",
+                                "track_id": resolved_id.parse::<i64>().ok(),
+                                "extracted_file": output_path,
+                                "log": log,
+                            }))
+                            .unwrap()
+                        );
+                    } else {
+                        println!("Extracted track {} to {}", resolved_id, output_path);
+                    }
+                    0
+                }
+                Ok(completed) => {
+                    eprintln!(
+                        "Error: mkvextract exited with status {}: {}{}",
+                        completed.returncode, completed.stdout, completed.stderr
+                    );
+                    1
+                }
+                Err(e) => {
+                    eprintln!("Error: {}", e);
+                    1
+                }
+            }
+        }
+        "attachments" => {
+            let mut mkv_file = String::new();
+            let mut output_dir = String::new();
+            let mut json_out = false;
+
+            let mut i = 0;
+            while i < rest.len() {
+                match rest[i].as_str() {
+                    "-v" | "--video" | "-i" | "--input" => {
+                        if i + 1 < rest.len() {
+                            i += 1;
+                            mkv_file = rest[i].clone();
+                        }
+                    }
+                    "-o" | "--output" => {
+                        if i + 1 < rest.len() {
+                            i += 1;
+                            output_dir = rest[i].clone();
+                        }
+                    }
+                    "--json" => json_out = true,
+                    other => {
+                        eprintln!("Error: Unknown option '{}'", other);
+                        return 2;
+                    }
+                }
+                i += 1;
+            }
+
+            if mkv_file.is_empty() || output_dir.is_empty() {
+                eprintln!("Error: Usage: syncforge-cli extract attachments -v <MKV> -o <OUT_DIR> [--json]");
+                return 2;
+            }
+
+            let attachments = match get_attachments_info(&mkv_file) {
+                Ok(a) => a,
+                Err(e) => {
+                    eprintln!("Error inspecting attachments in '{}': {}", mkv_file, e);
+                    return 1;
+                }
+            };
+
+            if attachments.is_empty() {
+                if json_out {
+                    println!(
+                        "{}",
+                        serde_json::to_string_pretty(&json!({
+                            "extracted_count": 0,
+                            "files": [],
+                        }))
+                        .unwrap()
+                    );
+                } else {
+                    println!("No attachments found in {}", mkv_file);
+                }
+                return 0;
+            }
+
+            let out_dir_path = Path::new(&output_dir);
+            if let Err(e) = fs::create_dir_all(out_dir_path) {
+                eprintln!("Error creating output directory '{}': {}", output_dir, e);
+                return 1;
+            }
+
+            let mut cmd = vec!["mkvextract".to_string(), mkv_file.clone(), "attachments".to_string()];
+            let mut files = Vec::new();
+            for att in &attachments {
+                let Some(att_id) = att.get("id").and_then(|v| v.as_i64()) else {
+                    continue;
+                };
+                let raw_name = att
+                    .get("file_name")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("");
+                let safe_name = Path::new(raw_name)
+                    .file_name()
+                    .map(|n| n.to_string_lossy().to_string())
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or_else(|| format!("attachment_{}", att_id));
+                let dest = out_dir_path.join(&safe_name);
+                let dest_str = dest.to_string_lossy().to_string();
+                cmd.push(format!("{}:{}", att_id, dest_str));
+                files.push(dest_str);
+            }
+
+            match capture_command(&cmd, Some(out_dir_path)) {
+                Ok(completed) if completed.returncode == 0 || completed.returncode == 1 => {
+                    if json_out {
+                        println!(
+                            "{}",
+                            serde_json::to_string_pretty(&json!({
+                                "extracted_count": files.len(),
+                                "files": files,
+                            }))
+                            .unwrap()
+                        );
+                    } else {
+                        println!("Extracted {} attachment(s) to {}", files.len(), output_dir);
+                    }
+                    0
+                }
+                Ok(completed) => {
+                    eprintln!(
+                        "Error: mkvextract exited with status {}: {}{}",
+                        completed.returncode, completed.stdout, completed.stderr
+                    );
+                    1
+                }
+                Err(e) => {
+                    eprintln!("Error: {}", e);
+                    1
+                }
+            }
+        }
+        other => {
+            eprintln!("Error: Unknown extract action '{}'. Use 'track' or 'attachments'.", other);
+            2
+        }
+    }
+}
+
+fn run_convert_opus_cli(args: &[String]) -> i32 {
+    let mut input_file = String::new();
+    let mut output_file = String::new();
+    let mut bitrate: u32 = 128;
+    let mut downmix = true;
+    let mut audio_index: u32 = 0;
+    let mut json_out = false;
+
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "-i" | "--input" | "-v" | "--video" => {
+                if i + 1 < args.len() {
+                    i += 1;
+                    input_file = args[i].clone();
+                }
+            }
+            "-o" | "--output" => {
+                if i + 1 < args.len() {
+                    i += 1;
+                    output_file = args[i].clone();
+                }
+            }
+            "--bitrate" | "--opus-bitrate" => {
+                if i + 1 >= args.len() {
+                    eprintln!("Error: Missing value for --bitrate");
+                    return 2;
+                }
+                i += 1;
+                match args[i].parse::<u32>() {
+                    Ok(b) if b > 0 => bitrate = b,
+                    _ => {
+                        eprintln!("Error: Invalid --bitrate '{}'", args[i]);
+                        return 2;
+                    }
+                }
+            }
+            "--downmix" | "--opus-downmix" => downmix = true,
+            "--no-downmix" | "--no-opus-downmix" => downmix = false,
+            "--audio-index" => {
+                if i + 1 >= args.len() {
+                    eprintln!("Error: Missing value for --audio-index");
+                    return 2;
+                }
+                i += 1;
+                match args[i].parse::<u32>() {
+                    Ok(idx) => audio_index = idx,
+                    Err(_) => {
+                        eprintln!("Error: Invalid --audio-index '{}'", args[i]);
+                        return 2;
+                    }
+                }
+            }
+            "--json" => json_out = true,
+            other => {
+                eprintln!("Error: Unknown option '{}'", other);
+                return 2;
+            }
+        }
+        i += 1;
+    }
+
+    if input_file.is_empty() || output_file.is_empty() {
+        eprintln!("Error: Usage: syncforge-cli convert-opus -i <INPUT> -o <OUT.opus> [--bitrate 128] [--downmix|--no-downmix] [--audio-index 0] [--json]");
+        return 2;
+    }
+
+    let out_p = Path::new(&output_file);
+    if let Some(parent) = out_p.parent() {
+        if !parent.as_os_str().is_empty() {
+            if let Err(e) = fs::create_dir_all(parent) {
+                eprintln!("Error creating output directory: {}", e);
+                return 1;
+            }
+        }
+    }
+
+    let mut cmd = vec![
+        "ffmpeg".to_string(),
+        "-y".to_string(),
+        "-i".to_string(),
+        input_file,
+        "-map".to_string(),
+        format!("0:a:{}", audio_index),
+        "-c:a".to_string(),
+        "libopus".to_string(),
+        "-b:a".to_string(),
+        format!("{}k", bitrate),
+        "-vbr".to_string(),
+        "on".to_string(),
+        "-compression_level".to_string(),
+        "10".to_string(),
+    ];
+    if downmix {
+        cmd.push("-ac".to_string());
+        cmd.push("2".to_string());
+    }
+    cmd.push(output_file.clone());
+
+    match capture_command(&cmd, out_p.parent()) {
+        Ok(completed) if completed.returncode == 0 => {
+            let log = format!("{}\n{}", completed.stdout, completed.stderr).trim().to_string();
+            if json_out {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&json!({
+                        "status": "ok",
+                        "output_file": output_file,
+                        "bitrate_kbps": bitrate,
+                        "stereo_downmix": downmix,
+                        "log": log,
+                    }))
+                    .unwrap()
+                );
+            } else {
+                println!("Converted audio to Opus: {} ({} kbps)", output_file, bitrate);
+            }
+            0
+        }
+        Ok(completed) => {
+            eprintln!(
+                "Error: ffmpeg exited with status {}: {}{}",
+                completed.returncode, completed.stdout, completed.stderr
+            );
+            1
+        }
+        Err(e) => {
+            eprintln!("Error: {}", e);
+            1
+        }
+    }
+}
+
+fn run_sync_sub_cli(args: &[String]) -> i32 {
+    let mut video = String::new();
+    let mut sub = String::new();
+    let mut output = String::new();
+    let mut max_offset: Option<i64> = None;
+    let mut json_out = false;
+
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "-v" | "--video" | "--target" => {
+                if i + 1 < args.len() {
+                    i += 1;
+                    video = args[i].clone();
+                }
+            }
+            "-s" | "--sub" => {
+                if i + 1 < args.len() {
+                    i += 1;
+                    sub = args[i].clone();
+                }
+            }
+            "-o" | "--output" => {
+                if i + 1 < args.len() {
+                    i += 1;
+                    output = args[i].clone();
+                }
+            }
+            "--max-offset" => {
+                if i + 1 >= args.len() {
+                    eprintln!("Error: Missing value for --max-offset");
+                    return 2;
+                }
+                i += 1;
+                match args[i].parse::<i64>() {
+                    Ok(n) if n > 0 => max_offset = Some(n),
+                    _ => {
+                        eprintln!("Error: Invalid --max-offset '{}'", args[i]);
+                        return 2;
+                    }
+                }
+            }
+            "--json" => json_out = true,
+            other => {
+                eprintln!("Error: Unknown option '{}'", other);
+                return 2;
+            }
+        }
+        i += 1;
+    }
+
+    if video.is_empty() || sub.is_empty() || output.is_empty() {
+        eprintln!("Error: Usage: syncforge-cli sync-sub -v <VIDEO> -s <SUB_FILE> -o <OUT_SUB> [--max-offset <SEC>] [--json]");
+        return 2;
+    }
+
+    let out_p = Path::new(&output);
+    if let Some(parent) = out_p.parent() {
+        if !parent.as_os_str().is_empty() {
+            if let Err(e) = fs::create_dir_all(parent) {
+                eprintln!("Error creating output directory: {}", e);
+                return 1;
+            }
+        }
+    }
+
+    let mut cfg = crate::core::config::RuntimeConfig::default();
+    if let Some(m) = max_offset {
+        cfg.enable_max_offset = true;
+        cfg.max_offset_seconds = m;
+    }
+    let cmd = build_ffsubsync_args(&video, &sub, &output, &cfg);
+
+    match capture_command(&cmd, out_p.parent()) {
+        Ok(completed) if completed.returncode == 0 => {
+            let log = format!("{}\n{}", completed.stdout, completed.stderr).trim().to_string();
+            if json_out {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&json!({
+                        "status": "ok",
+                        "output_file": output,
+                        "log": log,
+                    }))
+                    .unwrap()
+                );
+            } else {
+                println!("Synchronized subtitle saved to {}", output);
+            }
+            0
+        }
+        Ok(completed) => {
+            eprintln!(
+                "Error: ffsubsync exited with status {}: {}{}",
+                completed.returncode, completed.stdout, completed.stderr
+            );
+            1
+        }
+        Err(e) => {
+            eprintln!("Error: {}", e);
+            1
+        }
+    }
+}
+
+fn expand_match_inputs(raw_paths: &[String]) -> Result<Vec<String>, String> {
+    let mut combined_exts: Vec<&str> = Vec::with_capacity(VIDEO_EXT.len() + SUB_EXT.len());
+    combined_exts.extend_from_slice(VIDEO_EXT);
+    combined_exts.extend_from_slice(SUB_EXT);
+
+    let mut out = Vec::new();
+    for raw in raw_paths {
+        let p = Path::new(raw);
+        if p.is_dir() {
+            let files = get_files_recursive(raw, &combined_exts).map_err(|e| e.to_string())?;
+            out.extend(files);
+        } else {
+            out.push(raw.clone());
+        }
+    }
+    Ok(out)
+}
+
+fn run_match_cli(args: &[String]) -> i32 {
+    let mut target_inputs: Vec<String> = Vec::new();
+    let mut source_inputs: Vec<String> = Vec::new();
+    let mut json_out = false;
+
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "-v" | "--video" | "--target" => {
+                if i + 1 < args.len() {
+                    i += 1;
+                    target_inputs.push(args[i].clone());
+                }
+            }
+            "-s" | "--sub" | "--source" => {
+                if i + 1 < args.len() {
+                    i += 1;
+                    source_inputs.push(args[i].clone());
+                }
+            }
+            "--json" => json_out = true,
+            other => {
+                eprintln!("Error: Unknown option '{}'", other);
+                return 2;
+            }
+        }
+        i += 1;
+    }
+
+    if target_inputs.is_empty() || source_inputs.is_empty() {
+        eprintln!("Error: Usage: syncforge-cli match -v <TARGET_PATH> -s <SOURCE_PATH> [--json]");
+        return 2;
+    }
+
+    let targets = match expand_match_inputs(&target_inputs) {
+        Ok(t) => t,
+        Err(e) => {
+            eprintln!("Error: {}", e);
+            return 1;
+        }
+    };
+    let sources = match expand_match_inputs(&source_inputs) {
+        Ok(s) => s,
+        Err(e) => {
+            eprintln!("Error: {}", e);
+            return 1;
+        }
+    };
+
+    let res: EpisodeMatchResult = match_episodes(&targets, &sources);
+    if json_out {
+        println!("{}", serde_json::to_string_pretty(&res).unwrap());
+    } else {
+        println!(
+            "Matched {} pair(s) | Unmatched targets: {} | Unmatched sources: {}",
+            res.matched_pairs.len(),
+            res.unmatched_targets.len(),
+            res.unmatched_sources.len()
+        );
+        for p in &res.matched_pairs {
+            let ep_label = match p.season {
+                Some(s) => format!("S{:02}E{:02}", s, p.episode),
+                None => format!("E{:02}", p.episode),
+            };
+            println!("  [{}] {}  <==  {}", ep_label, p.target, p.source);
+        }
+    }
+    0
 }
 
 pub fn run_from_env() -> i32 {
@@ -1917,5 +3107,96 @@ mod tests {
         assert_eq!(multi_jobs.len(), 2);
         assert_eq!(multi_jobs[0].module, "set_default");
         assert_eq!(multi_jobs[1].module, "sync_subs");
+    }
+
+    #[test]
+    fn test_is_cli_subcommand() {
+        for cmd in [
+            "run",
+            "script",
+            "inspect",
+            "delay",
+            "preview",
+            "tools",
+            "modules",
+            "config",
+            "opensubtitles",
+            "osub",
+            "extract",
+            "convert-opus",
+            "opus",
+            "sync-sub",
+            "match",
+            "help",
+            "--help",
+            "version",
+            "injection",
+        ] {
+            assert!(is_cli_subcommand(cmd), "expected '{}' to be recognized", cmd);
+        }
+        assert!(!is_cli_subcommand("-psn_0_12345"));
+        assert!(!is_cli_subcommand("unknown_cmd"));
+    }
+
+    #[test]
+    fn test_cli_match_subcommand_json() {
+        let dir = tempfile::tempdir().unwrap();
+        let t_dir = dir.path().join("targets");
+        let s_dir = dir.path().join("sources");
+        fs::create_dir_all(&t_dir).unwrap();
+        fs::create_dir_all(&s_dir).unwrap();
+        fs::write(t_dir.join("Show.S01E01.mkv"), "").unwrap();
+        fs::write(t_dir.join("Show.S01E02.mkv"), "").unwrap();
+        fs::write(s_dir.join("Show.S01E02.srt"), "").unwrap();
+        fs::write(s_dir.join("Show.S01E01.srt"), "").unwrap();
+
+        let code = run_cli_args(&[
+            "match".to_string(),
+            "-v".to_string(),
+            t_dir.to_string_lossy().to_string(),
+            "-s".to_string(),
+            s_dir.to_string_lossy().to_string(),
+            "--json".to_string(),
+        ]);
+        assert_eq!(code, 0);
+    }
+
+    #[test]
+    fn test_cli_opensubtitles_hash_and_preview_dry_run() {
+        let dir = tempfile::tempdir().unwrap();
+        let movie = dir.path().join("movie.mkv");
+        fs::write(&movie, vec![0u8; 131_072]).unwrap();
+
+        let code_hash = run_cli_args(&[
+            "opensubtitles".to_string(),
+            "hash".to_string(),
+            movie.to_string_lossy().to_string(),
+            "--json".to_string(),
+        ]);
+        assert_eq!(code_hash, 0);
+
+        let code_prev = run_cli_args(&[
+            "preview".to_string(),
+            "--target".to_string(),
+            movie.to_string_lossy().to_string(),
+            "--audio-delay".to_string(),
+            "150".to_string(),
+            "--dry-run".to_string(),
+            "--json".to_string(),
+        ]);
+        assert_eq!(code_prev, 0);
+    }
+
+    #[test]
+    fn test_cli_config_masking() {
+        let mut cfg = json!({
+            "opensubtitles_api_key": "secret_key_12345",
+            "opensubtitles_token": "jwt_token_abcdef",
+            "opus_bitrate": 128
+        });
+        mask_config_secrets(&mut cfg);
+        assert_eq!(cfg["opensubtitles_api_key"], "secr...2345");
+        assert_eq!(cfg["opensubtitles_token"], "jwt_...cdef");
+        assert_eq!(cfg["opus_bitrate"], 128);
     }
 }

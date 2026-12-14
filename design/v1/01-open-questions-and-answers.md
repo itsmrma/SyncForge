@@ -13,8 +13,8 @@
 | [OQ.1](#1-partial-outputs-on-cancellation-or-failure) | What happens to output files when a task is cancelled or a subprocess fails mid-mux? | [SPEC.3](00-project-specification.md#3-what-the-system-must-do), [SPEC.5](00-project-specification.md#5-expectations) | High |
 | [OQ.2](#2-audio-delay-window-and-unusable-audio) | What is the maximum searchable audio delay window, and how are silent or mismatched-rate streams handled? | [SPEC.3](00-project-specification.md#3-what-the-system-must-do), [SPEC.5](00-project-specification.md#5-expectations) | High |
 | [OQ.3](#3-per-module-settings-and-direct-track-merge) | Do settings apply globally across all modules, and does Direct Track Merge alter track delays? | [SPEC.3](00-project-specification.md#3-what-the-system-must-do), [SPEC.4](00-project-specification.md#4-interfaces-and-constraints) | High |
-| [OQ.4](#4-headless-cli-and-mcp-interaction-when-choices-are-omitted) | How must CLI and MCP executions behave when interactive track or pairing choices are omitted? | [SPEC.3](00-project-specification.md#3-what-the-system-must-do), [SPEC.4](00-project-specification.md#4-interfaces-and-constraints) | Medium |
-| [OQ.5](#5-shared-user-configuration-and-api-credentials) | Where are persistent settings and OpenSubtitles credentials stored across GUI, CLI, and MCP? | [SPEC.4](00-project-specification.md#4-interfaces-and-constraints) | High |
+| [OQ.4](#4-headless-cli-interaction-when-choices-are-omitted) | How must CLI executions behave when interactive track or pairing choices are omitted? | [SPEC.3](00-project-specification.md#3-what-the-system-must-do), [SPEC.4](00-project-specification.md#4-interfaces-and-constraints) | Medium |
+| [OQ.5](#5-shared-user-configuration-and-api-credentials) | Where are persistent settings and OpenSubtitles credentials stored across GUI and CLI? | [SPEC.4](00-project-specification.md#4-interfaces-and-constraints) | High |
 | [OQ.6](#6-concurrent-tasks-and-application-update-installation) | Can two media tasks or an application update install run at the same time? | [SPEC.3](00-project-specification.md#3-what-the-system-must-do), [SPEC.5](00-project-specification.md#5-expectations) | High |
 | [OQ.7](#7-portable-external-tool-discovery) | How should external CLI binaries be located when not installed on system `PATH`? | [SPEC.4](00-project-specification.md#4-interfaces-and-constraints) | Medium |
 
@@ -57,15 +57,14 @@
 
 ---
 
-## 4. Headless CLI and MCP Interaction When Choices Are Omitted
+## 4. Headless CLI Interaction When Choices Are Omitted
 
-**Question.** In the Desktop GUI, track selection and batch pairing use modal dialogs. How should `syncforge-cli` and the MCP server behave when those choices are not passed upfront?
+**Question.** In the Desktop GUI, track selection and batch pairing use modal dialogs. How should `syncforge-cli` behave when those choices are not passed upfront?
 
-**Why it matters.** Automated shell scripts, cron jobs, and AI agents cannot click GUI dialogs and will hang indefinitely if a backend blocks on an unanswered prompt.
+**Why it matters.** Automated shell scripts and cron jobs cannot click GUI dialogs and will hang indefinitely if a backend blocks on an unanswered prompt.
 
 **Answer.**
 > - `syncforge-cli` supports an unattended mode (`-y` / `--yes`) with semantic track selectors (IDs, ISO language codes, `a:`/`s:`/`v:` prefixes, `all`, `none`, `skip`) and sorted 1:1 pairing; when `-y` is omitted, it falls back to interactive `stdin` prompts.
-> - MCP tools never block on interactive prompts; they require structured JSON parameters and return structured results or errors immediately.
 
 **Left to the team:** Design how the backend orchestration (`Api`) supports both GUI dialogs and headless CLI/script execution without duplicating module logic.
 
@@ -73,9 +72,9 @@
 
 ## 5. Shared User Configuration and API Credentials
 
-**Question.** Where are user preferences (such as default output directory, Opus defaults, and OpenSubtitles API keys) persisted so GUI, CLI, and MCP stay consistent without leaking secrets into the repository?
+**Question.** Where are user preferences (such as default output directory, Opus defaults, and OpenSubtitles API keys) persisted so GUI and CLI stay consistent without leaking secrets into the repository?
 
-**Why it matters.** Users configure OpenSubtitles once in Settings and expect CLI and MCP tools to reuse it, while credentials must never be committed to source control or echoed in logs.
+**Why it matters.** Users configure OpenSubtitles once in Settings and expect `syncforge-cli` to reuse it, while credentials must never be committed to source control or echoed in logs.
 
 **Answer.**
 > Persist user configuration in a local JSON file outside the repository: `~/.config/syncforge/config.json` on Linux/macOS and `%APPDATA%\syncforge\config.json` on Windows.
@@ -104,4 +103,4 @@
 **Why it matters.** Many desktop users prefer portable bundles without modifying system environment variables, and need immediate visibility into missing tools.
 
 **Answer.**
-> Search portable locations beside the running executable (including macOS `.app` parent directory, Linux AppImage directory, and common subdirectories like `bin/`, `tools/`, `ffmpeg/`, `mkvtoolnix/`, `ffsubsync/`, `mpv/`) before falling back to system `PATH`, and expose live found/missing status in Settings, CLI (`tools`), and MCP (`syncforge_check_dependencies`).
+> Search portable locations beside the running executable (including macOS `.app` parent directory, Linux AppImage directory, and common subdirectories like `bin/`, `tools/`, `ffmpeg/`, `mkvtoolnix/`, `ffsubsync/`, `mpv/`) before falling back to system `PATH`, and expose live found/missing status in Settings and CLI (`tools`).

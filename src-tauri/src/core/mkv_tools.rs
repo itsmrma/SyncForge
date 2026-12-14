@@ -155,6 +155,10 @@ pub fn has_attachments(filepath: &str) -> Result<bool, TaskError> {
     Ok(!metadata(filepath)?.attachments.is_empty())
 }
 
+pub fn get_attachments_info(filepath: &str) -> Result<Vec<serde_json::Value>, TaskError> {
+    Ok(metadata(filepath)?.attachments)
+}
+
 pub fn get_subtitle_extension_and_syncability(track: &Track) -> (&'static str, bool) {
     let codec_id = track
         .properties

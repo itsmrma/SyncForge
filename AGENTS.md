@@ -16,7 +16,7 @@ SyncForge maintains living project design documents under `design/v1/`. Read the
 | Architectural choices, trade-offs, or revisiting past decisions | [`design/v1/03-adr-definition.md`](design/v1/03-adr-definition.md) & [`design/v1/adr/`](design/v1/adr) |
 | System components or module responsibilities | [`design/v1/04-architecture.md`](design/v1/04-architecture.md) |
 | Persistent files, `RuntimeConfig`, `Track`, or DTO schemas | [`design/v1/05-data-model.md`](design/v1/05-data-model.md) |
-| Tauri IPC commands, CLI flags/scripts, or MCP tool/resource contracts | [`design/v1/06-contracts.md`](design/v1/06-contracts.md) |
+| Tauri IPC commands or CLI flags/scripts | [`design/v1/06-contracts.md`](design/v1/06-contracts.md) |
 | Rust structs, `FrontendBridge`, task lifecycle, or core algorithms | [`design/v1/07-software-design.md`](design/v1/07-software-design.md) |
 | Incremental phases and *Done when* checks | [`design/v1/08-implementation-plan.md`](design/v1/08-implementation-plan.md) |
 
@@ -34,7 +34,9 @@ SyncForge maintains living project design documents under `design/v1/`. Read the
 - **Backend (`src-tauri/src/`)**:
   - `core/`: Shared Rust utilities:
     - `audio_sync.rs`: Audio waveform segment extraction (`ffmpeg`) and pure-Rust FFT cross-correlation delay calculation (`hound` + `rustfft`).
+    - `matcher.rs`: Episode key extraction and target/source pairing (`extract_episode_key`, `match_episodes`).
     - `mkv_tools.rs`: Wrappers around MKVToolNix tools (`mkvmerge`, `mkvextract`, `mkvpropedit`) with metadata caching.
+    - `opensubtitles.rs`: OpenSubtitles REST API v1 client (64-bit `moviehash`, search, download, auto-fetch + `ffsubsync` alignment, shared credential storage).
     - `tasks.rs`: Thread-safe cancellation and progress primitives (`TaskProgress`, `check_cancelled()`, `TaskError`).
     - `processes.rs`: Hidden, cancellable process-group spawning and termination across Windows, macOS, and Linux.
     - `utils.rs`: Subprocess line streaming, staged `.syncforge-part-<uuid>.mkv` atomic muxing, recursive file discovery, and dialog callbacks.
@@ -61,9 +63,6 @@ SyncForge maintains living project design documents under `design/v1/`. Read the
     - `Terminal.jsx`: Live developer console with auto-follow pause/resume.
     - `InputDialog.jsx` & `MatcherDialog.jsx`: Interactive track selection and drag-and-drop batch file matching.
   - `web/vite.config.js`: Builds distribution bundle into `web/dist/` consumed by Tauri v2.
-
-- **MCP Server (`mcp/`)**:
-  - `mcp/index.js`: Stdio Model Context Protocol server (`syncforge-mcp`) exposing tools (`tools.js`), read-only resources (`resources.js`), prompt templates (`prompts.js`), OpenSubtitles REST v1 integration (`opensubtitles.js`), and media wrappers (`media.js`).
 
 ---
 
@@ -119,9 +118,8 @@ cd ..
 cargo test --workspace
 ```
 
-### MCP & Design Documentation Checks
+### Design Documentation Checks
 ```sh
-npm run mcp:test     # MCP stdio server integration tests
 npm run docs:check   # design/v1/ consistency & traceability checks
 ```
 
