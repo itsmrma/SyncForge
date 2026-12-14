@@ -111,29 +111,78 @@ SyncForge includes a native **Model Context Protocol (MCP)** server on stdio (`m
   ```
 - See **[MCP.md](MCP.md)** for full documentation, tool schemas, and prompt templates.
 
-## Run from source
+## Run from source (Development)
 
-Install [Rust](https://rustup.rs/) and [Node.js](https://nodejs.org/) (v18+), then:
+### Common Prerequisites
 
-### Desktop Application (Tauri v2)
+1. **[Rust](https://rustup.rs/)** (stable toolchain, `1.92+` — see `src-tauri/Cargo.toml`).
+2. **[Node.js](https://nodejs.org/)** (`v18+`, `v22` LTS recommended).
+3. **External CLI tools** available on `PATH` (or placed alongside the binary in portable mode): `mkvmerge`, `mkvextract`, `mkvpropedit` (MKVToolNix), `ffmpeg`, `ffsubsync`, and optionally `mpv`.
+
+### OS-Specific Prerequisites
+
+#### Linux
+
+Install the Tauri v2 system libraries and build tools for your distribution:
+
+- **Ubuntu / Debian**:
+  ```sh
+  sudo apt-get update
+  sudo apt-get install -y build-essential curl wget file libssl-dev libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev patchelf libayatana-appindicator3-dev
+  ```
+  *(On older Debian/Ubuntu releases where `libayatana-appindicator3-dev` is unavailable, use `libappindicator3-dev` instead.)*
+
+- **Fedora**:
+  ```sh
+  sudo dnf group install -y "c-development"
+  sudo dnf install -y webkit2gtk4.1-devel gtk3-devel librsvg2-devel libappindicator-gtk3-devel openssl-devel patchelf curl wget file
+  ```
+
+- **Arch Linux**:
+  ```sh
+  sudo pacman -Syu --needed base-devel webkit2gtk-4.1 gtk3 librsvg libappindicator-gtk3 appmenu-gtk-module openssl patchelf curl wget file
+  ```
+
+#### macOS
+
+1. Install **Xcode Command Line Tools**:
+   ```sh
+   xcode-select --install
+   ```
+2. Install Rust (`rustup`) and Node.js (e.g. via [Homebrew](https://brew.sh/)):
+   ```sh
+   brew install node mkvtoolnix ffmpeg ffsubsync
+   ```
+
+#### Windows
+
+1. Install **[Microsoft C++ Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/)** (select the **"Desktop development with C++"** workload).
+2. Ensure **Microsoft Edge WebView2 Runtime** is installed (pre-installed on Windows 11 and most Windows 10 systems).
+3. Install Rust (`rustup`, MSVC toolchain) and Node.js (PowerShell):
+   ```powershell
+   winget install Rustlang.Rustup OpenJS.NodeJS.LTS
+   ```
+
+### Start the App in Dev Mode
+
+From the repository root (`SyncForge/`), install the frontend dependencies and launch Tauri dev mode (which automatically starts the Vite dev server on `http://127.0.0.1:5173` and compiles/opens the native window):
+
 ```sh
 git clone https://github.com/itsmrma/SyncForge.git
-cd SyncForge/web
-npm ci
-npm run build
-npx tauri dev
+cd SyncForge
+npm --prefix web ci
+npm run dev
 ```
 
-To build an optimized standalone executable/bundle:
-```sh
-cd web
-npx tauri build
-```
+Other useful development commands from the repository root:
+- **Frontend only** (Vite dev server with browser mocks, no Rust/Tauri window): `npm run web:dev`
+- **Headless CLI** (`syncforge-cli`, without GUI/WebView dependencies): `cargo run --no-default-features --bin syncforge-cli -- --help`
+- **Production bundle**: `npm run build`
 
 ### Model Context Protocol (MCP) Server
 ```sh
 # Install MCP dependencies:
-cd mcp && npm install && cd ..
+cd mcp && npm ci && cd ..
 
 # Run MCP server tests:
 npm run mcp:test
