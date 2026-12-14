@@ -992,11 +992,13 @@ impl Api {
             if let Some(custom) = override_fn {
                 custom()?;
             } else {
-                crate::core::processes::verify_required_tools_for_module(
-                    &mod_name_clone,
-                    &crate::core::config::get_config(),
-                )
-                .map_err(TaskError::Message)?;
+                if !crate::core::utils::has_subprocess_hook() {
+                    crate::core::processes::verify_required_tools_for_module(
+                        &mod_name_clone,
+                        &crate::core::config::get_config(),
+                    )
+                    .map_err(TaskError::Message)?;
+                }
                 match mod_name_clone.as_str() {
                     "stream_manager" => run_stream_manager()?,
                     "set_default" => run_set_default_tracks()?,

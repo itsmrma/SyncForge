@@ -180,6 +180,10 @@ pub fn set_subprocess_hook(hook: Option<SubprocessHook>) {
     *SUBPROCESS_HOOK.write().unwrap() = hook;
 }
 
+pub fn has_subprocess_hook() -> bool {
+    SUBPROCESS_HOOK.read().unwrap().is_some()
+}
+
 static LOG_TO_STDERR: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 pub fn set_log_to_stderr(to_stderr: bool) {
