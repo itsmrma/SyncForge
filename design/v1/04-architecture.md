@@ -71,7 +71,7 @@ flowchart TB
 
 | Component | Type | Responsibility | Requirements | Decisions |
 |---|---|---|---|---|
-| **Desktop GUI (`web/src/`)** | Developed, WebView | Module workspace, batch matcher, track selection dialogs, live terminal, settings, CLI command/script exporter | FR-08, FR-09, FR-14, QR-05, CON-02 | [ADR-0003](adr/ADR-0003.md), [ADR-0005](adr/ADR-0005.md) |
+| **Desktop GUI (`web/src/`)** | Developed, WebView | Grouped module sidebar, simplified module workspace (single contextual Media Inspector, compact Active Profile strip), full-screen two-pane Settings view, batch matcher, track selection dialogs, live terminal, CLI command/script exporter | FR-08, FR-09, FR-14, QR-05, CON-02 | [ADR-0003](adr/ADR-0003.md), [ADR-0005](adr/ADR-0005.md) |
 | **Tauri IPC & Dispatch (`lib.rs`, `main.rs`)** | Developed, Rust (`gui` feature) | Expose `#[tauri::command]` handlers, implement `TauriWindowBridge`, dispatch headless CLI args from `SyncForge` | FR-09, FR-10, FR-11, FR-12, FR-14, CON-01 | [ADR-0003](adr/ADR-0003.md) |
 | **Backend Orchestrator (`ui/backend.rs`)** | Developed, Rust | Enforce single-task `run_lock`, manage `TaskProgress`, `RepeatState`, `FrontendBridge` callbacks, `inspect_media`, `preview_sync_mpv` | FR-08, FR-09, FR-10, FR-11, QR-05, CON-01 | [ADR-0003](adr/ADR-0003.md), [ADR-0006](adr/ADR-0006.md) |
 | **Processing Modules (`features/*`)** | Developed, Rust | Implement `stream_manager`, `set_default`, `sync_subs`, `sync_subs_mkv`, `injection`, `custom_merge`, `internal_sync` | FR-01, FR-02, FR-03, FR-04, FR-05, FR-06, FR-07, FR-08 | [ADR-0001](adr/ADR-0001.md), [ADR-0002](adr/ADR-0002.md), [ADR-0004](adr/ADR-0004.md) |

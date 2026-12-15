@@ -929,7 +929,7 @@ test('v3.2 QoL: Terminal search, match counter, expand toggle, Clear Logs, Recen
 
 test('v3.2 QoL: Shortcut remapping, conflict resolution dialog, edited pencil indicator, single/all reset, and wide layout', async ({ page }) => {
   await page.setViewportSize({ width: 1600, height: 950 });
-  await expect(page.getByTestId('workspace-overview-card')).toBeVisible();
+  await expect(page.getByTestId('active-profile-strip')).toBeVisible();
 
   // Open Settings -> Keyboard Shortcuts
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
@@ -1050,14 +1050,15 @@ test('Opus bitrate, downmix settings, and Mac shortcut formatting', async ({ pag
   expect(parseFloat(fontSize)).toBeGreaterThan(0);
 });
 
-test('v3.3 Workstation Layout & Clarify: Side-by-side terminal docking, Stream & Telemetry Inspector, and Sub-task CLI transparency', async ({ page }) => {
+test('v3.3 Workstation Layout & Clarify: Side-by-side terminal docking, Active Profile strip, and Sub-task CLI transparency', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/');
 
-  // 1. Verify Stream & Telemetry Inspector is visible in the right column
-  const inspector = page.getByTestId('stream-telemetry-inspector');
-  await expect(inspector).toBeVisible();
-  await expect(inspector).toContainText('Media Inspector');
+  // 1. Verify Active Profile strip is visible and duplicate inspector is absent
+  const activeProfile = page.getByTestId('active-profile-strip');
+  await expect(activeProfile).toBeVisible();
+  await expect(activeProfile).toContainText('Active Profile');
+  await expect(page.getByTestId('stream-telemetry-inspector')).toHaveCount(0);
 
   // 2. Dock Console to the right column on lg+ viewport
   const dockBtn = page.getByTestId('dock-terminal-toggle');
@@ -1404,6 +1405,115 @@ test('full-screen Settings renders inside main workspace, highlights sidebar, an
   await sidebar.getByRole('button', { name: 'Direct Track Merge (No Sync)', exact: true }).click();
   await expect(settingsView).toHaveCount(0);
   await expect(page.getByRole('heading', { name: 'Direct Track Merge (No Sync)' })).toBeVisible();
+});
+
+test('sidebar groups eight modules semantically without inline shortcut noise and hides group headers when collapsed', async ({ page }) => {
+  await page.goto('/');
+  const sidebar = page.getByRole('complementary', { name: 'Modules and settings' });
+
+  const syncGroup = sidebar.getByRole('region', { name: 'Sync & Merge' });
+  const manageGroup = sidebar.getByRole('region', { name: 'Manage & Metadata' });
+  await expect(syncGroup).toBeVisible();
+  await expect(manageGroup).toBeVisible();
+
+  const syncModules = [
+    'Waveform Audio Sync & Merge',
+    'Sync Subtitle Files to Audio',
+    'Extract & Sync Subs from MKV',
+    'Self-Sync Audio & Subtitles',
+    'Direct Track Merge (No Sync)',
+  ];
+  const manageModules = [
+    'Remove & Filter Tracks',
+    'Set Default & Forced Flags',
+    'Edit Track Metadata (Batch)',
+  ];
+
+  for (const name of syncModules) {
+    const btn = syncGroup.getByRole('button', { name, exact: true });
+    await expect(btn).toBeVisible();
+    await expect(btn).toHaveText(name);
+  }
+  for (const name of manageModules) {
+    const btn = manageGroup.getByRole('button', { name, exact: true });
+    await expect(btn).toBeVisible();
+    await expect(btn).toHaveText(name);
+  }
+
+  // Collapse sidebar -> group headers hidden, all 8 module buttons remain accessible
+  await sidebar.getByRole('button', { name: 'Collapse sidebar' }).click();
+  await expect(sidebar.getByText('Sync & Merge')).toBeHidden();
+  await expect(sidebar.getByText('Manage & Metadata')).toBeHidden();
+  for (const name of [...syncModules, ...manageModules]) {
+    await expect(sidebar.getByRole('button', { name, exact: true })).toBeVisible();
+  }
+});
+
+test('simplified workspace removes duplicate inspector and Quick Shortcuts while honoring Active Profile applicability', async ({ page }) => {
+  await page.goto('/');
+
+  // Idle state: no empty Media Inspector placeholder, no duplicate stream-telemetry-inspector, no Quick Shortcuts card
+  await expect(page.getByTestId('media-inspector')).toHaveCount(0);
+  await expect(page.getByTestId('stream-telemetry-inspector')).toHaveCount(0);
+  await expect(page.getByText('Quick Shortcuts')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Customize keyboard shortcuts' })).toHaveCount(0);
+
+  const activeProfile = page.getByTestId('active-profile-strip');
+  await expect(activeProfile).toBeVisible();
+
+  // Default module (stream_manager): Opus + Notifications only
+  await expect(activeProfile).toContainText('Opus:');
+  await expect(activeProfile).toContainText('Notifications:');
+  await expect(activeProfile).not.toContainText('Audio Sync:');
+  await expect(activeProfile).not.toContainText('Sub Sync:');
+  await expect(activeProfile).not.toContainText('Max Offset:');
+
+  // Metadata-only module (set_default): Notifications only, Configure routes to General
+  await page.getByRole('button', { name: 'Set Default & Forced Flags', exact: true }).click();
+  await expect(activeProfile).toContainText('Notifications:');
+  await expect(activeProfile).not.toContainText('Opus:');
+  await expect(activeProfile).not.toContainText('Audio Sync:');
+  await expect(activeProfile).not.toContainText('Sub Sync:');
+  await expect(activeProfile).not.toContainText('Max Offset:');
+  await activeProfile.getByRole('button', { name: 'Configure active profile' }).click();
+  const settingsView = page.getByTestId('settings-view');
+  await expect(settingsView).toBeVisible();
+  await expect(settingsView.getByRole('tab', { name: 'General' })).toHaveAttribute('aria-selected', 'true');
+  await settingsView.getByRole('button', { name: /Back/i }).click();
+
+  // Injection module: Opus, Audio Sync, Sub Sync, Max Offset, Notifications; Configure routes to Audio & Subtitles
+  await page.getByRole('button', { name: 'Waveform Audio Sync & Merge', exact: true }).click();
+  await expect(activeProfile).toContainText('Opus:');
+  await expect(activeProfile).toContainText('Audio Sync:');
+  await expect(activeProfile).toContainText('Sub Sync:');
+  await expect(activeProfile).toContainText('Max Offset:');
+  await expect(activeProfile).toContainText('Notifications:');
+  await activeProfile.getByRole('button', { name: 'Configure active profile' }).click();
+  await expect(settingsView.getByRole('tab', { name: 'Audio & Subtitles' })).toHaveAttribute('aria-selected', 'true');
+  await settingsView.getByRole('button', { name: /Back/i }).click();
+
+  // Entering a media path renders a single unified Media Inspector
+  await page.evaluate(() => {
+    window.pywebview = {
+      api: {
+        inspect_media: async () => ({
+          exists: true,
+          is_dir: false,
+          name: 'Movie.mkv',
+          container: 'Matroska',
+          tracks: [
+            { id: 0, type: 'video', codec: 'HEVC', language: 'eng', name: '' },
+            { id: 1, type: 'audio', codec: 'AAC', language: 'eng', name: 'English' },
+            { id: 2, type: 'subtitles', codec: 'SubRip', language: 'eng', name: 'English' },
+          ],
+        }),
+      },
+    };
+  });
+  await page.getByRole('textbox', { name: 'Target File or Folder (High Quality)', exact: true }).fill('/media/Movie.mkv');
+  await expect(page.getByTestId('media-inspector')).toHaveCount(1);
+  await expect(page.getByTestId('media-inspector')).toContainText('Video: HEVC');
+  await expect(page.getByTestId('stream-telemetry-inspector')).toHaveCount(0);
 });
 
 
