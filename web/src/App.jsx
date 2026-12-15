@@ -1462,10 +1462,10 @@ export default function App() {
                       display: 'flex',
                       alignItems: 'center',
                       justifyContent: 'space-between',
-                      flexWrap: 'wrap',
-                      gap: 1.25,
+                      flexWrap: 'nowrap',
+                      gap: 1.5,
                       px: 2,
-                      py: 1.15,
+                      py: 1,
                       mb: 2,
                       borderRadius: 2,
                       bgcolor: isLight ? '#FAFAFC' : '#0F141F',
@@ -1474,7 +1474,16 @@ export default function App() {
                         : '1px solid rgba(148, 163, 184, 0.10)',
                     }}
                   >
-                    <Box sx={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 0.75, minWidth: 0 }}>
+                    <Box
+                      sx={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        flexWrap: 'wrap',
+                        gap: 0.65,
+                        flex: 1,
+                        minWidth: 0,
+                      }}
+                    >
                       <Box sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.75, mr: 0.5 }}>
                         <TuneOutlined sx={{ fontSize: 15, color: 'text.secondary' }} />
                         <Typography
@@ -1551,8 +1560,8 @@ export default function App() {
                       sx={{
                         display: 'flex',
                         alignItems: 'center',
+                        flexShrink: 0,
                         gap: 0.5,
-                        ml: 'auto',
                         '& .MuiButton-root': {
                           height: 28,
                           fontSize: '0.72rem',

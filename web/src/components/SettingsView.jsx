@@ -279,8 +279,54 @@ export default function SettingsView({
   const [showApiToken, setShowApiToken] = useState(false);
   const [shortcutSubDialogOpen, setShortcutSubDialogOpen] = useState(false);
   const [toolsStatus, setToolsStatus] = useState(null);
+  const [navWidth, setNavWidth] = useState(() => {
+    try {
+      const saved = Number(localStorage.getItem('syncforge_settings_nav_width'));
+      if (Number.isFinite(saved) && saved >= 180 && saved <= 380) return saved;
+    } catch {
+      // ignore storage errors
+    }
+    return 236;
+  });
+  const [isResizingNav, setIsResizingNav] = useState(false);
+  const resizingNavRef = useRef(false);
+  const bodyRef = useRef(null);
   const scrollRef = useRef(null);
   const prefersDark = useMediaQuery('(prefers-color-scheme: dark)', { noSsr: true });
+
+  useEffect(() => {
+    const onMouseMove = (e) => {
+      if (!resizingNavRef.current || !bodyRef.current) return;
+      const rect = bodyRef.current.getBoundingClientRect();
+      const next = Math.min(380, Math.max(180, Math.round(e.clientX - rect.left)));
+      setNavWidth(next);
+    };
+    const onMouseUp = () => {
+      if (!resizingNavRef.current) return;
+      resizingNavRef.current = false;
+      setIsResizingNav(false);
+      document.body.style.cursor = '';
+      document.body.style.userSelect = '';
+      document.body.style.webkitUserSelect = '';
+      document.documentElement.style.cursor = '';
+      document.documentElement.style.userSelect = '';
+      document.documentElement.style.webkitUserSelect = '';
+    };
+    window.addEventListener('mousemove', onMouseMove);
+    window.addEventListener('mouseup', onMouseUp);
+    return () => {
+      window.removeEventListener('mousemove', onMouseMove);
+      window.removeEventListener('mouseup', onMouseUp);
+    };
+  }, []);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('syncforge_settings_nav_width', String(navWidth));
+    } catch {
+      // ignore storage errors
+    }
+  }, [navWidth]);
 
   if (initialCategory !== prevInitialCategory) {
     setPrevInitialCategory(initialCategory);
@@ -465,12 +511,14 @@ export default function SettingsView({
 
       {/* Two-Pane Body */}
       <Box
+        ref={bodyRef}
         sx={{
           flex: 1,
           minHeight: 0,
           display: 'flex',
           flexDirection: { xs: 'column', md: 'row' },
           overflow: 'hidden',
+          userSelect: isResizingNav ? 'none' : 'auto',
         }}
       >
         {/* Left Category Navigation */}
@@ -478,9 +526,8 @@ export default function SettingsView({
           role="tablist"
           aria-label="Settings categories"
           sx={(theme) => ({
-            width: { xs: '100%', md: 236 },
+            width: { xs: '100%', md: navWidth },
             flexShrink: 0,
-            borderRight: { xs: 'none', md: '1px solid' },
             borderBottom: { xs: '1px solid', md: 'none' },
             borderColor: 'divider',
             bgcolor: theme.palette.mode === 'light' ? '#F4F6F9' : '#0B0F18',
@@ -542,6 +589,37 @@ export default function SettingsView({
             );
           })}
         </Box>
+
+        {/* Draggable Settings Category Resize Handle */}
+        <Box
+          role="separator"
+          aria-label="Resize settings categories"
+          aria-orientation="vertical"
+          onMouseDown={(e) => {
+            e.preventDefault();
+            try {
+              window.getSelection()?.removeAllRanges();
+            } catch {}
+            resizingNavRef.current = true;
+            setIsResizingNav(true);
+            document.body.style.cursor = 'col-resize';
+            document.body.style.userSelect = 'none';
+            document.body.style.webkitUserSelect = 'none';
+            document.documentElement.style.cursor = 'col-resize';
+            document.documentElement.style.userSelect = 'none';
+            document.documentElement.style.webkitUserSelect = 'none';
+          }}
+          sx={{
+            display: { xs: 'none', md: 'block' },
+            width: 4,
+            flexShrink: 0,
+            cursor: 'col-resize',
+            bgcolor: isResizingNav ? 'primary.main' : 'divider',
+            transition: isResizingNav ? 'none' : 'background-color 0.15s ease',
+            '&:hover': { bgcolor: 'primary.main' },
+            zIndex: 10,
+          }}
+        />
 
         {/* Right Category Content Panel */}
         <Box
