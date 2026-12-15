@@ -165,12 +165,12 @@ The workspace is organized as a responsive, dual-pane desktop workstation:
 
 1. **Collapsible Navigation Rail (Left)**:
    - Resizable between `240px` and `600px` (default `320px`) with smooth mouse-drag interaction.
-   - Collapses cleanly to an icon rail (`64px`) when toggled, restoring previous custom width upon expansion.
-   - Houses the 6 core processing modules, global settings access, and the persistent "Repeat Last" workflow trigger.
+   - Collapses cleanly to an icon rail (`72px`) with tooltips, restoring previous custom width upon expansion.
+   - Groups the 8 processing modules into **Sync & Merge** and **Manage & Metadata** when expanded, and houses `Repeat Last` and `Settings` (with active-page highlight) in the footer.
 2. **Main Workspace Canvas (Right)**:
-   - Dynamic grid layout: `gridTemplateColumns: { xs: '1fr', lg: 'minmax(0, 1.55fr) minmax(300px, 1.05fr)' }`.
-   - Primary left column holds path input cards with inline pre-flight validation, launch controls, and live dual-bar progress (Overall Progress + Current File Progress + live Sub-Task CLI transparency indicator).
-   - Secondary right column hosts the Active Profile bar, the dynamic **Stream & Telemetry Inspector**, Quick Shortcuts reference, and supports side-by-side docking of the live Developer Console on `lg+` screens.
+   - Switches cleanly between the active module workspace and the full-screen two-pane **Settings** view (`General`, `Audio & Subtitles`, `Integrations`, `Keyboard Shortcuts`, `System & Updates`).
+   - Module workspace uses a calm single-column layout by default (`maxWidth: 980px`) and expands to a dual-column grid (`minmax(0, 1.4fr) minmax(340px, 1fr)`) when the Developer Console is docked side-by-side on `lg+` screens.
+   - Primary column holds the focused module header (title + paired description + status dot), compact **Active Profile** strip (strictly filtered to the active module's applicable settings with `Configure` routing), path input card with a single contextual **Media Inspector** (shown only when a path is selected), `Launch Module` / `CLI Command` actions, and live dual-bar progress + Sub-Task CLI transparency.
 3. **Spacing Rhythm**:
    - Strict 8px baseline grid (`8px`, `16px`, `24px`, `32px`).
    - Compact internal padding: cards use `p: 2.5` (20px), input rows use `gap: 2` (16px), dense track lists use `gap: 1` (8px).

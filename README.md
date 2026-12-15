@@ -27,7 +27,7 @@ removes decorative gradients, glows, and glass effects, replaces uppercase label
 - **Direct Track Merge (No Sync):** combine selected tracks from two videos or batches of videos (direct lossless remux without sync).
 - **Self-Sync Audio & Subtitles (In-Place):** synchronize audio delay, subtitle tracks, or both within an existing standalone video file against reference dialogue/speech in-place, without requiring external video files or secondary muxing.
 - **Headless CLI & Script Automation (`syncforge-cli`):** lightweight standalone CLI tool (compiled without WebView/GUI dependencies) supporting all 7 modules via CLI flags or `.json` workflow scripts, plus a built-in **CLI Command** generator in the GUI.
-- **Live Tool Detection (Portable Mode):** real-time indicators in Settings (**Settings → Portable Mode & External Tools**) showing whether external CLI tools (`mkvmerge`, `mkvextract`, `mkvpropedit`, `ffmpeg`, `ffsubsync`, `mpv`) are found in `PATH` or the local app directory, with green/red status badges and detected path tooltips.
+- **Live Tool Detection (Portable Mode):** real-time indicators in Settings (**Settings → System & Updates**) showing whether external CLI tools (`mkvmerge`, `mkvextract`, `mkvpropedit`, `ffmpeg`, `ffsubsync`, `mpv`) are found in `PATH` or the local app directory, with green/red status badges and detected path tooltips.
 - **Online Subtitle Search (OpenSubtitles):** find, download, hash-match, and auto-align subtitles directly from `syncforge-cli opensubtitles` by title, IMDb/TMDb ID, episode, or exact 64-bit video `moviehash`, sharing credentials with GUI Settings.
 
 Track dialogs show MKVToolNix IDs, language, codec, names, and flags. The sidebar
@@ -45,24 +45,24 @@ write before stopping. Keep backups of media you intend to modify.
 
 ## Download and requirements
 
-Download Windows installer/portable editions, a universal macOS app, and Linux AppImage/standalone builds from
+Download Windows (`x64` and `arm64`) installer/portable editions, the macOS Apple Silicon app, and Linux (`x64` and `arm64`) AppImage, `.deb`, and `.rpm` packages from
 [GitHub Releases](https://github.com/itsmrma/SyncForge/releases).
 
-On Windows, choose **`SyncForge-Windows-<version>-setup.exe`** for a per-user installation
-with automatic updates, or **`SyncForge-Windows-<version>-portable.exe`** to run without
-installing. On macOS, extract **`SyncForge-macOS-<version>-app.zip`** and run
-**SyncForge.app** (supports Intel and Apple Silicon). On Linux, use
-**`SyncForge-Linux-<version>-x86_64.AppImage`** for automatic updates; make it executable
-with `chmod +x` and keep it in a writable folder. The standalone Linux binary remains
-available for manual updates. No installer is required on macOS or Linux.
+On Windows, choose **`SyncForge-Windows-<arch>-<version>-setup.exe`** (`x64` or `arm64`) for a per-user installation
+with automatic updates, or **`SyncForge-Windows-<arch>-<version>-portable.exe`** to run without
+installing. On macOS (Apple Silicon), extract **`SyncForge-macOS-AppleSilicon-<version>-app.zip`** and run
+**SyncForge.app**. On Linux, use
+**`SyncForge-Linux-<arch>-<version>.AppImage`** (`x64` or `arm64`) for automatic updates; make it executable
+with `chmod +x` and keep it in a writable folder. Native **`.deb`** and **`.rpm`** packages are also
+available for manual updates. Standalone **`syncforge-cli`** archives/executables are published for every platform.
 
-In all supported editions, **Settings → General → Application updates**
+In all supported editions, **Settings → System & Updates**
 controls automatic downloads, checks for updates manually, and shows progress and release
 notes. Updates are checked at startup and every four hours. Once a signed update is
 downloaded, choose **Restart to install** after media processing finishes. Settings and
-external media tools beside the app are preserved. Windows portable, development, and
-standalone Linux builds use manual downloads. Existing Windows portable users need to
-install the Windows edition once; existing Linux standalone users switch to AppImage.
+external media tools beside the app are preserved. Windows portable, Linux `.deb`/`.rpm`, and
+development builds use manual downloads. Existing Windows portable users need to
+install the Windows edition once.
 
 macOS builds use ad-hoc code signing and signed Tauri update archives without an Apple
 Developer account. They are not Apple-notarized, so Gatekeeper can require manual approval.

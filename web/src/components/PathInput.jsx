@@ -2,7 +2,6 @@ import { memo, useState } from 'react';
 import {
   Box,
   Button,
-  Chip,
   Divider,
   IconButton,
   InputAdornment,
@@ -12,6 +11,7 @@ import {
   MenuItem,
   TextField,
   Tooltip,
+  Typography,
 } from '@mui/material';
 import InsertDriveFileOutlined from '@mui/icons-material/InsertDriveFileOutlined';
 import FolderOpenOutlined from '@mui/icons-material/FolderOpenOutlined';
@@ -99,25 +99,6 @@ function PathInput({
         display: 'flex',
         gap: 1,
         alignItems: 'flex-start',
-        p: '4px',
-        borderRadius: 2,
-        border: '1.5px dashed',
-        borderColor: isHovered
-          ? '#38BDF8'
-          : isWindowDragging
-            ? 'rgba(99, 102, 241, 0.65)'
-            : 'transparent',
-        bgcolor: isHovered
-          ? 'rgba(56, 189, 248, 0.10)'
-          : isWindowDragging
-            ? 'rgba(99, 102, 241, 0.05)'
-            : 'transparent',
-        boxShadow: isHovered
-          ? '0 0 0 2px rgba(56, 189, 248, 0.35)'
-          : isWindowDragging
-            ? '0 0 0 1px rgba(99, 102, 241, 0.20)'
-            : 'none',
-        transition: 'border-color 0.15s ease, background-color 0.15s ease, box-shadow 0.15s ease',
       }}
     >
       <TextField
@@ -133,42 +114,47 @@ function PathInput({
         sx={{
           '& .MuiOutlinedInput-root': {
             transition: 'border-color 0.15s ease, background-color 0.15s ease',
-            ...(isWindowDragging && {
+            ...(isHovered && {
+              bgcolor: 'rgba(56, 189, 248, 0.08)',
               '& fieldset': {
-                borderColor: dragOver ? '#38BDF8 !important' : 'rgba(99, 102, 241, 0.7)',
-                borderStyle: dragOver ? 'solid' : 'dashed',
-                borderWidth: dragOver ? '2px !important' : '1.5px',
+                borderColor: '#38BDF8 !important',
+                borderStyle: 'solid',
+                borderWidth: '2px !important',
               },
             }),
+            ...(!isHovered &&
+              isWindowDragging && {
+                bgcolor: 'rgba(99, 102, 241, 0.04)',
+                '& fieldset': {
+                  borderColor: 'rgba(99, 102, 241, 0.55) !important',
+                  borderStyle: 'dashed',
+                  borderWidth: '1.5px',
+                },
+              }),
           },
         }}
         slotProps={{
           input: {
             startAdornment: isWindowDragging ? (
-              <InputAdornment position="start" sx={{ mr: 0.75, gap: 0.75 }}>
+              <InputAdornment position="start" sx={{ mr: 0.75, gap: 0.5 }}>
                 <FileDownloadOutlined
                   sx={{
-                    fontSize: 20,
-                    color: dragOver ? '#38BDF8' : 'primary.main',
+                    fontSize: 18,
+                    color: isHovered ? '#38BDF8' : 'primary.main',
                   }}
                 />
-                <Chip
-                  size="small"
-                  label={dragOver ? 'Release to Drop' : dropZoneLabel || 'Drop Here'}
+                <Typography
+                  component="span"
+                  variant="caption"
                   sx={{
-                    height: 20,
-                    fontSize: '0.68rem',
+                    fontSize: '0.72rem',
                     fontWeight: 500,
-                    bgcolor: dragOver
-                      ? 'rgba(56, 189, 248, 0.20)'
-                      : 'rgba(99, 102, 241, 0.16)',
-                    color: dragOver ? '#38BDF8' : 'primary.main',
-                    border: '1px solid',
-                    borderColor: dragOver
-                      ? 'rgba(56, 189, 248, 0.45)'
-                      : 'rgba(99, 102, 241, 0.40)',
+                    color: isHovered ? '#38BDF8' : 'primary.main',
+                    whiteSpace: 'nowrap',
                   }}
-                />
+                >
+                  {isHovered ? 'Release to Drop' : dropZoneLabel || 'Drop Here'}
+                </Typography>
               </InputAdornment>
             ) : null,
             endAdornment: showEndAdornment ? (

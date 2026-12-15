@@ -85,7 +85,7 @@ flowchart LR
 - **Desktop GUI**: Tauri v2 native window hosting a React 19 + MUI v9 frontend, using Material Design icons exclusively (no emojis in UI controls/logs) and pixel-aligned form controls.
 - **Headless CLI**: `syncforge-cli` compiled without GUI/WebView dependencies (`--no-default-features`), plus automatic headless dispatch when CLI arguments are passed to `SyncForge`.
 - **External Binaries**: Requires `mkvmerge`, `mkvextract`, `mkvpropedit`, `ffmpeg`, `ffsubsync`, and optionally `mpv` on `PATH` or in portable directories beside the executable.
-- **Target Platforms**: Windows (NSIS installer and portable), macOS (universal `.app`), and Linux (AppImage and standalone binary).
+- **Target Platforms**: Windows (`x64` and `arm64`: NSIS installer, portable, and `syncforge-cli`), macOS (Apple Silicon `arm64` `.app` and `syncforge-cli`), and Linux (`x64` and `arm64`: AppImage, `.deb`, `.rpm`, and `syncforge-cli`).
 
 ---
 

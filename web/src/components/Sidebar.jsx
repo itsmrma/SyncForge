@@ -2,6 +2,7 @@ import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Box,
   Button,
+  Divider,
   IconButton,
   List,
   ListItem,
@@ -15,8 +16,20 @@ import ChevronLeft from '@mui/icons-material/ChevronLeft';
 import Replay from '@mui/icons-material/Replay';
 import Settings from '@mui/icons-material/Settings';
 import modules from '../modules';
-import SettingsDialog from './SettingsDialog';
 import { DEFAULT_SHORTCUTS, formatCompactShortcut, formatShortcutDisplay } from '../shortcuts';
+
+const SIDEBAR_GROUPS = [
+  {
+    id: 'sync_merge',
+    label: 'Sync & Merge',
+    moduleIds: ['injection', 'sync_subs', 'sync_subs_mkv', 'internal_sync', 'custom_merge'],
+  },
+  {
+    id: 'manage_metadata',
+    label: 'Manage & Metadata',
+    moduleIds: ['stream_manager', 'set_default', 'edit_metadata'],
+  },
+];
 
 function SyncForgeLogo({ size = 32 }) {
   return (
@@ -47,15 +60,10 @@ function Sidebar({
   running,
   hasRun,
   onRepeat,
-  settings,
-  onSettingsChange,
   settingsOpen: controlledSettingsOpen,
   onSettingsOpenChange,
-  settingsTab = 'general',
   onSettingsTabChange,
   shortcuts = DEFAULT_SHORTCUTS,
-  onShortcutsChange,
-  updater,
 }) {
   const [collapsed, setCollapsed] = useState(false);
   const [width, setWidth] = useState(320);
@@ -219,121 +227,145 @@ function Sidebar({
         </Box>
 
         <List sx={{ flex: 1, overflowY: 'auto', px: 1.5, pt: 1.5 }}>
-          {modules.map((module, index) => {
-            const active = selectedMod.id === module.id;
-            const modCombo = shortcuts?.[`module_${index + 1}`] ?? DEFAULT_SHORTCUTS[`module_${index + 1}`];
-            const compactHint = formatCompactShortcut(modCombo);
+          {SIDEBAR_GROUPS.map((group, groupIdx) => {
+            const groupItems = group.moduleIds
+              .map((id) => {
+                const index = modules.findIndex((m) => m.id === id);
+                return index >= 0 ? { module: modules[index], index } : null;
+              })
+              .filter(Boolean);
             return (
-              <ListItem disablePadding key={module.id}>
-                <Tooltip
-                  title={
-                    collapsed
-                      ? modCombo
-                        ? `${module.title} (${formatShortcutDisplay(modCombo)})`
-                        : module.title
-                      : ''
-                  }
-                  placement="right"
-                >
-                  <ListItemButton
-                    aria-label={module.title}
-                    selected={active}
-                    disabled={running}
-                    onClick={() => onSelect(module)}
+              <Box
+                key={group.id}
+                role="region"
+                aria-label={group.label}
+                sx={{ mb: collapsed ? 0.5 : 1.5 }}
+              >
+                {collapsed && groupIdx > 0 && (
+                  <Divider sx={{ my: 0.75, mx: 1, opacity: 0.6 }} />
+                )}
+                {!collapsed && (
+                  <Typography
+                    component="div"
+                    variant="overline"
                     sx={{
-                      borderRadius: 2,
-                      mb: 0.5,
-                      py: 1,
+                      display: 'block',
                       px: width < 280 ? 1 : 1.5,
-                      position: 'relative',
-                      border: '1px solid',
-                      borderColor: (theme) => !active
-                        ? 'transparent'
-                        : theme.palette.mode === 'light'
-                          ? 'rgba(15, 23, 42, 0.10)'
-                          : 'rgba(148, 163, 184, 0.12)',
-                      overflow: 'hidden',
-                      whiteSpace: collapsed ? 'nowrap' : 'normal',
-                      alignItems: 'center',
-                      '&.Mui-selected': {
-                        bgcolor: (theme) => theme.palette.mode === 'light'
-                          ? '#FFFFFF'
-                          : 'rgba(148, 163, 184, 0.08)',
-                        boxShadow: (theme) => theme.palette.mode === 'light'
-                          ? '0 1px 2px rgba(15, 23, 42, 0.05)'
-                          : 'inset 0 1px 0 rgba(255, 255, 255, 0.06)',
-                        '&:hover': {
-                          bgcolor: (theme) => theme.palette.mode === 'light'
-                            ? '#FFFFFF'
-                            : 'rgba(148, 163, 184, 0.11)',
-                        },
-                      },
+                      pt: groupIdx === 0 ? 0.25 : 0.5,
+                      pb: 0.5,
+                      fontSize: '0.68rem',
+                      fontWeight: 700,
+                      letterSpacing: '0.07em',
+                      color: 'text.secondary',
+                      lineHeight: 1.2,
+                      userSelect: 'none',
                     }}
                   >
-                    <ListItemIcon
-                      sx={{
-                        minWidth: width < 280 ? 28 : 32,
-                        flexShrink: 0,
-                        alignSelf: 'center',
-                        color: active ? 'primary.main' : 'text.secondary',
-                      }}
-                    >
-                      <module.icon fontSize="small" />
-                    </ListItemIcon>
-                    <Box
-                      sx={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                        flex: 1,
-                        minWidth: 0,
-                        overflow: 'hidden',
-                        opacity: collapsed ? 0 : 1,
-                        transition: isDragging
-                          ? 'none'
-                          : collapsed
-                          ? 'opacity 60ms ease'
-                          : 'opacity 120ms ease 120ms',
-                        pointerEvents: collapsed ? 'none' : 'auto',
-                      }}
-                    >
-                      <ListItemText
-                        primary={module.title}
-                        primaryTypographyProps={{
-                          fontWeight: 500,
-                          fontSize: titleFontSize,
-                          color: active ? 'text.primary' : 'text.secondary',
-                          lineHeight: 1.25,
-                          whiteSpace: collapsed ? 'nowrap' : 'normal',
-                          wordBreak: 'break-word',
-                          overflowWrap: 'break-word',
-                        }}
-                        sx={{
-                          my: 0,
-                          minWidth: 0,
-                          flex: '1 1 auto',
-                        }}
-                      />
-                      {compactHint && (
-                        <Typography
-                          variant="caption"
+                    {group.label}
+                  </Typography>
+                )}
+                {groupItems.map(({ module, index }) => {
+                  const active = !settingsOpen && selectedMod.id === module.id;
+                  const modCombo = shortcuts?.[`module_${index + 1}`] ?? DEFAULT_SHORTCUTS[`module_${index + 1}`];
+                  return (
+                    <ListItem disablePadding key={module.id}>
+                      <Tooltip
+                        title={
+                          collapsed
+                            ? modCombo
+                              ? `${module.title} (${formatShortcutDisplay(modCombo)})`
+                              : module.title
+                            : modCombo
+                              ? formatShortcutDisplay(modCombo)
+                              : ''
+                        }
+                        placement="right"
+                      >
+                        <ListItemButton
+                          aria-label={module.title}
+                          selected={active}
+                          disabled={running}
+                          onClick={() => onSelect(module)}
                           sx={{
-                            ml: width < 280 ? 0.75 : 1.25,
-                            fontFamily: 'monospace',
-                            fontSize: '0.72rem',
-                            color: 'text.secondary',
-                            fontWeight: 400,
-                            flexShrink: 0,
-                            alignSelf: 'center',
+                            borderRadius: 2,
+                            mb: 0.5,
+                            py: 0.9,
+                            px: width < 280 ? 1 : 1.5,
+                            position: 'relative',
+                            border: '1px solid',
+                            borderColor: (theme) => !active
+                              ? 'transparent'
+                              : theme.palette.mode === 'light'
+                                ? 'rgba(15, 23, 42, 0.10)'
+                                : 'rgba(148, 163, 184, 0.12)',
+                            overflow: 'hidden',
+                            whiteSpace: collapsed ? 'nowrap' : 'normal',
+                            alignItems: 'center',
+                            '&.Mui-selected': {
+                              bgcolor: (theme) => theme.palette.mode === 'light'
+                                ? '#FAFAFC'
+                                : 'rgba(148, 163, 184, 0.08)',
+                              boxShadow: (theme) => theme.palette.mode === 'light'
+                                ? '0 1px 2px rgba(15, 23, 42, 0.05)'
+                                : 'inset 0 1px 0 rgba(255, 255, 255, 0.06)',
+                              '&:hover': {
+                                bgcolor: (theme) => theme.palette.mode === 'light'
+                                  ? '#FAFAFC'
+                                  : 'rgba(148, 163, 184, 0.11)',
+                              },
+                            },
                           }}
                         >
-                          {compactHint}
-                        </Typography>
-                      )}
-                    </Box>
-                  </ListItemButton>
-                </Tooltip>
-              </ListItem>
+                          <ListItemIcon
+                            sx={{
+                              minWidth: width < 280 ? 28 : 32,
+                              flexShrink: 0,
+                              alignSelf: 'center',
+                              color: active ? 'primary.main' : 'text.secondary',
+                            }}
+                          >
+                            <module.icon fontSize="small" />
+                          </ListItemIcon>
+                          <Box
+                            sx={{
+                              display: 'flex',
+                              alignItems: 'center',
+                              flex: 1,
+                              minWidth: 0,
+                              overflow: 'hidden',
+                              opacity: collapsed ? 0 : 1,
+                              transition: isDragging
+                                ? 'none'
+                                : collapsed
+                                ? 'opacity 60ms ease'
+                                : 'opacity 120ms ease 120ms',
+                              pointerEvents: collapsed ? 'none' : 'auto',
+                            }}
+                          >
+                            <ListItemText
+                              primary={module.title}
+                              primaryTypographyProps={{
+                                fontWeight: active ? 600 : 500,
+                                fontSize: titleFontSize,
+                                color: active ? 'text.primary' : 'text.secondary',
+                                lineHeight: 1.25,
+                                whiteSpace: collapsed ? 'nowrap' : 'normal',
+                                wordBreak: 'break-word',
+                                overflowWrap: 'break-word',
+                              }}
+                              sx={{
+                                my: 0,
+                                minWidth: 0,
+                                flex: '1 1 auto',
+                              }}
+                            />
+                          </Box>
+                        </ListItemButton>
+                      </Tooltip>
+                    </ListItem>
+                  );
+                })}
+              </Box>
             );
           })}
         </List>
@@ -407,6 +439,7 @@ function Sidebar({
             >
               <IconButton
                 aria-label="Settings"
+                aria-current={settingsOpen ? 'page' : undefined}
                 onClick={(e) => {
                   e.currentTarget?.blur();
                   onSettingsTabChange?.('general');
@@ -415,7 +448,8 @@ function Sidebar({
                 sx={{
                   display: 'flex',
                   mx: 'auto',
-                  color: 'text.secondary',
+                  color: settingsOpen ? 'primary.main' : 'text.secondary',
+                  bgcolor: settingsOpen ? 'rgba(99, 102, 241, 0.14)' : 'transparent',
                   '&:hover': { color: 'primary.main' },
                 }}
               >
@@ -425,6 +459,7 @@ function Sidebar({
           ) : (
             <Button
               aria-label="Settings"
+              aria-current={settingsOpen ? 'page' : undefined}
               variant="outlined"
               onClick={(e) => {
                 e.currentTarget?.blur();
@@ -433,7 +468,7 @@ function Sidebar({
               }}
               fullWidth
               startIcon={<Settings fontSize="small" sx={{ flexShrink: 0 }} />}
-              sx={{
+              sx={(theme) => ({
                 borderRadius: 1.75,
                 fontWeight: 600,
                 minWidth: 0,
@@ -441,8 +476,17 @@ function Sidebar({
                 justifyContent: 'space-between',
                 px: 1.75,
                 py: 0.9,
-                color: 'text.secondary',
-                borderColor: 'divider',
+                color: settingsOpen ? 'text.primary' : 'text.secondary',
+                bgcolor: settingsOpen
+                  ? theme.palette.mode === 'light'
+                    ? '#FAFAFC'
+                    : 'rgba(148, 163, 184, 0.08)'
+                  : 'transparent',
+                borderColor: settingsOpen
+                  ? theme.palette.mode === 'light'
+                    ? 'rgba(15, 23, 42, 0.16)'
+                    : 'rgba(129, 140, 248, 0.4)'
+                  : 'divider',
                 overflow: 'hidden',
                 whiteSpace: 'nowrap',
                 '&:hover': {
@@ -450,7 +494,7 @@ function Sidebar({
                   color: 'primary.main',
                   bgcolor: 'rgba(99, 102, 241, 0.08)',
                 },
-              }}
+              })}
             >
               <Box
                 component="span"
@@ -490,19 +534,6 @@ function Sidebar({
               </Box>
             </Button>
           )}
-
-          <SettingsDialog
-            updater={updater}
-            running={running}
-            open={settingsOpen}
-            onClose={() => setSettingsOpen(false)}
-            selectedMod={selectedMod}
-            settings={settings}
-            onChange={onSettingsChange}
-            shortcuts={shortcuts}
-            onShortcutsChange={onShortcutsChange}
-            initialTab={settingsTab}
-          />
         </Box>
       </Box>
       {!collapsed && (
