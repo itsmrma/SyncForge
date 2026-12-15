@@ -23,8 +23,6 @@ import MovieOutlined from '@mui/icons-material/MovieOutlined';
 import HeadphonesOutlined from '@mui/icons-material/HeadphonesOutlined';
 import SubtitlesOutlined from '@mui/icons-material/SubtitlesOutlined';
 import TuneOutlined from '@mui/icons-material/TuneOutlined';
-import KeyboardOutlined from '@mui/icons-material/KeyboardOutlined';
-import GraphicEq from '@mui/icons-material/GraphicEq';
 import ViewSidebarOutlined from '@mui/icons-material/ViewSidebarOutlined';
 import CodeOutlined from '@mui/icons-material/CodeOutlined';
 import { motion, AnimatePresence, MotionConfig } from 'framer-motion';
@@ -1333,12 +1331,13 @@ export default function App() {
               transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
               style={{ flex: 1, display: 'flex', flexDirection: 'column' }}
             >
-              {/* Modern Workspace Header */}
+              {/* Focused Module Header */}
               <Box
                 sx={{
                   display: 'flex',
-                  alignItems: 'center',
+                  alignItems: 'flex-start',
                   justifyContent: 'space-between',
+                  gap: 2,
                   mb: 2.5,
                   pb: 2,
                   borderBottom: isLight
@@ -1346,11 +1345,13 @@ export default function App() {
                     : '1px solid rgba(148, 163, 184, 0.10)',
                 }}
               >
-                <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
+                <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: 2, minWidth: 0 }}>
                   <Box
                     sx={{
                       width: 40,
                       height: 40,
+                      mt: 0.25,
+                      flexShrink: 0,
                       borderRadius: 2.5,
                       display: 'flex',
                       alignItems: 'center',
@@ -1364,9 +1365,16 @@ export default function App() {
                   >
                     <ActiveIcon />
                   </Box>
-                  <Box>
-                    <Typography variant="h3" component="h1" sx={{ lineHeight: 1.15 }}>
+                  <Box sx={{ minWidth: 0 }}>
+                    <Typography variant="h3" component="h1" sx={{ lineHeight: 1.15, mb: 0.6 }}>
                       {selectedMod.title}
+                    </Typography>
+                    <Typography
+                      variant="body1"
+                      color="text.secondary"
+                      sx={{ maxWidth: 820, lineHeight: 1.5, fontSize: '0.92rem' }}
+                    >
+                      {selectedMod.desc}
                     </Typography>
                   </Box>
                 </Box>
@@ -1377,6 +1385,8 @@ export default function App() {
                     display: 'inline-flex',
                     alignItems: 'center',
                     gap: 1,
+                    pt: 0.5,
+                    flexShrink: 0,
                     fontSize: '0.8rem',
                     fontWeight: 500,
                     color: 'text.secondary',
@@ -1400,28 +1410,238 @@ export default function App() {
                 </Box>
               </Box>
 
-              <Typography
-                variant="body1"
-                color="text.secondary"
-                sx={{ mb: 3, maxWidth: 960, lineHeight: 1.6, fontSize: '0.94rem' }}
-              >
-                {selectedMod.desc}
-              </Typography>
-
-              {/* Responsive Workspace Grid (fills wide & maximized screens cleanly) */}
+              {/* Responsive Workspace Grid (single focused column by default, side-by-side when console is docked) */}
               <Box
                 sx={{
                   display: 'grid',
-                  gridTemplateColumns: {
-                    xs: '1fr',
-                    lg: 'minmax(0, 1.55fr) minmax(300px, 1.05fr)',
-                  },
+                  gridTemplateColumns: isDockedRight
+                    ? { xs: '1fr', lg: 'minmax(0, 1.4fr) minmax(340px, 1fr)' }
+                    : 'minmax(0, 1fr)',
+                  maxWidth: isDockedRight ? 'none' : 980,
                   gap: 3,
                   alignItems: 'start',
                 }}
               >
-                {/* Left Column: Path Inputs, Launch Action, and Live Progress */}
+                {/* Primary Column: Compact Active Profile Strip, Path Inputs, Launch Action, and Live Progress */}
                 <Box sx={{ display: 'flex', flexDirection: 'column', minWidth: 0 }}>
+                  {/* Compact Active Profile Strip */}
+                  <Box
+                    data-testid="active-profile-strip"
+                    sx={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      flexWrap: 'wrap',
+                      gap: 1.25,
+                      px: 2,
+                      py: 1.15,
+                      mb: 2,
+                      borderRadius: 2,
+                      bgcolor: isLight ? '#FAFAFC' : '#0F141F',
+                      border: isLight
+                        ? '1px solid rgba(15, 23, 42, 0.10)'
+                        : '1px solid rgba(148, 163, 184, 0.10)',
+                    }}
+                  >
+                    <Box sx={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 0.75, minWidth: 0 }}>
+                      <Box sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.75, mr: 0.5 }}>
+                        <TuneOutlined sx={{ fontSize: 15, color: 'text.secondary' }} />
+                        <Typography
+                          component="h2"
+                          variant="subtitle2"
+                          fontWeight={600}
+                          sx={{ fontSize: '0.78rem', color: 'text.primary', whiteSpace: 'nowrap' }}
+                        >
+                          Active Profile
+                        </Typography>
+                      </Box>
+                      {['stream_manager', 'injection', 'custom_merge', 'internal_sync'].includes(
+                        selectedMod.id
+                      ) && (
+                        <Chip
+                          size="small"
+                          label={`Opus: ${
+                            settings.opus_mode === 'always'
+                              ? `Always (${settings.opus_bitrate || 128}k${settings.opus_downmix === false ? ' multi' : ' 2.0'})`
+                              : settings.opus_mode === 'prompt'
+                                ? `Prompt (${settings.opus_bitrate || 128}k${settings.opus_downmix === false ? ' multi' : ' 2.0'})`
+                                : 'Off'
+                          }`}
+                          sx={{
+                            height: 22,
+                            fontSize: '0.70rem',
+                            fontFamily: 'monospace',
+                            bgcolor:
+                              settings.opus_mode && settings.opus_mode !== 'off'
+                                ? isLight
+                                  ? 'rgba(15, 23, 42, 0.10)'
+                                  : 'rgba(148, 163, 184, 0.16)'
+                                : isLight
+                                  ? 'rgba(15, 23, 42, 0.06)'
+                                  : 'rgba(148, 163, 184, 0.08)',
+                            color:
+                              settings.opus_mode && settings.opus_mode !== 'off'
+                                ? 'text.primary'
+                                : 'text.secondary',
+                          }}
+                        />
+                      )}
+                      {['injection', 'internal_sync'].includes(selectedMod.id) && (
+                        <Chip
+                          size="small"
+                          label={`Audio Sync: ${settings.auto_audio ? 'Auto' : 'Manual'}`}
+                          sx={{
+                            height: 22,
+                            fontSize: '0.70rem',
+                            fontFamily: 'monospace',
+                            bgcolor: settings.auto_audio
+                              ? isLight
+                                ? 'rgba(15, 23, 42, 0.10)'
+                                : 'rgba(148, 163, 184, 0.16)'
+                              : isLight
+                                ? 'rgba(15, 23, 42, 0.06)'
+                                : 'rgba(148, 163, 184, 0.08)',
+                            color: settings.auto_audio ? 'text.primary' : 'text.secondary',
+                          }}
+                        />
+                      )}
+                      {['injection', 'sync_subs', 'sync_subs_mkv', 'internal_sync'].includes(
+                        selectedMod.id
+                      ) && (
+                        <>
+                          <Chip
+                            size="small"
+                            label={`Sub Sync: ${settings.auto_subs ? 'Auto' : 'Off'}`}
+                            sx={{
+                              height: 22,
+                              fontSize: '0.70rem',
+                              fontFamily: 'monospace',
+                              bgcolor: settings.auto_subs
+                                ? isLight
+                                  ? 'rgba(15, 23, 42, 0.10)'
+                                  : 'rgba(148, 163, 184, 0.16)'
+                                : isLight
+                                  ? 'rgba(15, 23, 42, 0.06)'
+                                  : 'rgba(148, 163, 184, 0.08)',
+                              color: settings.auto_subs ? 'text.primary' : 'text.secondary',
+                            }}
+                          />
+                          <Chip
+                            size="small"
+                            label={
+                              settings.enable_max_offset
+                                ? `Max Offset: ${settings.max_offset}s`
+                                : 'Max Offset: Unlimited'
+                            }
+                            sx={{
+                              height: 22,
+                              fontSize: '0.70rem',
+                              fontFamily: 'monospace',
+                              bgcolor: isLight
+                                ? 'rgba(15, 23, 42, 0.06)'
+                                : 'rgba(148, 163, 184, 0.08)',
+                              color: 'text.secondary',
+                            }}
+                          />
+                          {settings.preview_mpv && (
+                            <Chip
+                              size="small"
+                              label="mpv Preview: On"
+                              sx={{
+                                height: 22,
+                                fontSize: '0.70rem',
+                                fontFamily: 'monospace',
+                                bgcolor: isLight
+                                  ? 'rgba(15, 23, 42, 0.10)'
+                                  : 'rgba(148, 163, 184, 0.16)',
+                                color: 'text.primary',
+                              }}
+                            />
+                          )}
+                        </>
+                      )}
+                      <Chip
+                        size="small"
+                        label={`Notifications: ${settings.notify_on_finish ? 'On' : 'Off'}`}
+                        sx={{
+                          height: 22,
+                          fontSize: '0.70rem',
+                          fontFamily: 'monospace',
+                          bgcolor: settings.notify_on_finish
+                            ? isLight
+                              ? 'rgba(15, 23, 42, 0.10)'
+                              : 'rgba(148, 163, 184, 0.16)'
+                            : isLight
+                              ? 'rgba(15, 23, 42, 0.06)'
+                              : 'rgba(148, 163, 184, 0.08)',
+                          color: settings.notify_on_finish ? 'text.primary' : 'text.secondary',
+                        }}
+                      />
+                    </Box>
+                    <Box
+                      sx={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 0.5,
+                        ml: 'auto',
+                        '& .MuiButton-root': {
+                          height: 28,
+                          fontSize: '0.72rem',
+                          lineHeight: 1,
+                          py: 0,
+                          px: 1,
+                          minWidth: 0,
+                          whiteSpace: 'nowrap',
+                        },
+                        '& .MuiButton-startIcon > svg': { fontSize: 14 },
+                      }}
+                    >
+                      {isLgUp && (
+                        <Button
+                          size="small"
+                          data-testid="dock-terminal-toggle"
+                          startIcon={<ViewSidebarOutlined sx={{ fontSize: 14 }} />}
+                          onClick={() => {
+                            if (!showTerminal) {
+                              setShowTerminal(true);
+                              setTerminalDocked(true);
+                            } else {
+                              setTerminalDocked((d) => !d);
+                            }
+                          }}
+                          sx={{
+                            color: isDockedRight ? 'secondary.main' : 'text.secondary',
+                          }}
+                        >
+                          {isDockedRight ? 'Bottom Drawer' : 'Dock Console'}
+                        </Button>
+                      )}
+                      <Button
+                        size="small"
+                        aria-label="Configure active profile"
+                        onClick={() => {
+                          const targetCat = [
+                            'stream_manager',
+                            'sync_subs',
+                            'sync_subs_mkv',
+                            'injection',
+                            'custom_merge',
+                            'internal_sync',
+                          ].includes(selectedMod.id)
+                            ? 'audio_subtitles'
+                            : 'general';
+                          setSettingsTab(targetCat);
+                          setSettingsOpen(true);
+                        }}
+                        sx={{
+                          color: 'text.secondary',
+                          '&:hover': { color: 'text.primary' },
+                        }}
+                      >
+                        Configure
+                      </Button>
+                    </Box>
+                  </Box>
                   {/* Path Configuration Card */}
                   <Box
                     sx={{
@@ -1986,456 +2206,20 @@ export default function App() {
                   </AnimatePresence>
                 </Box>
 
-                {/* Right Column: Active Profile, Stream & Telemetry Inspector, and Dockable Console */}
-                <Box
-                  data-testid="workspace-overview-card"
-                  sx={{
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: 2,
-                    p: 2.5,
-                    borderRadius: 2.5,
-                    bgcolor: isLight ? '#FAFAFC' : '#0F141F',
-                    border: isLight
-                      ? '1px solid rgba(15, 23, 42, 0.10)'
-                      : '1px solid rgba(148, 163, 184, 0.10)',
-                    minWidth: 0,
-                  }}
-                >
+                {/* Side-by-Side Docked Terminal on lg+ */}
+                {isDockedRight && (
                   <Box
+                    data-testid="docked-terminal-container"
                     sx={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                    }}
-                  >
-                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                      <TuneOutlined sx={{ fontSize: 16, color: 'text.secondary' }} />
-                      <Typography
-                        component="h2"
-                        variant="subtitle2"
-                        fontWeight={500}
-                        sx={{
-                          fontSize: '0.8rem',
-                          color: 'text.primary',
-                        }}
-                      >
-                        Active Profile
-                      </Typography>
-                    </Box>
-                    <Box sx={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: 0.5,
-                      '& .MuiButton-root': {
-                        height: 28,
-                        fontSize: '0.72rem',
-                        lineHeight: 1,
-                        py: 0,
-                        px: 1,
-                        minWidth: 0,
-                        whiteSpace: 'nowrap',
-                      },
-                      '& .MuiButton-startIcon > svg': { fontSize: 14 },
-                    }}>
-                      {isLgUp && (
-                        <Button
-                          size="small"
-                          data-testid="dock-terminal-toggle"
-                          startIcon={<ViewSidebarOutlined sx={{ fontSize: 14 }} />}
-                          onClick={() => {
-                            if (!showTerminal) {
-                              setShowTerminal(true);
-                              setTerminalDocked(true);
-                            } else {
-                              setTerminalDocked((d) => !d);
-                            }
-                          }}
-                          sx={{
-                            color: isDockedRight ? 'secondary.main' : 'text.secondary',
-                          }}
-                        >
-                          {isDockedRight ? 'Bottom Drawer' : 'Dock Console'}
-                        </Button>
-                      )}
-                      <Button
-                        size="small"
-                        aria-label="Configure active profile"
-                        onClick={() => {
-                          const targetCat = [
-                            'stream_manager',
-                            'sync_subs',
-                            'sync_subs_mkv',
-                            'injection',
-                            'custom_merge',
-                            'internal_sync',
-                          ].includes(selectedMod.id)
-                            ? 'audio_subtitles'
-                            : 'general';
-                          setSettingsTab(targetCat);
-                          setSettingsOpen(true);
-                        }}
-                        sx={{
-                          color: 'text.secondary',
-                          '&:hover': { color: 'text.primary' },
-                        }}
-                      >
-                        Configure
-                      </Button>
-                    </Box>
-                  </Box>
-
-                  <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.75 }}>
-                    {['stream_manager', 'injection', 'custom_merge', 'internal_sync'].includes(
-                      selectedMod.id
-                    ) && (
-                      <Chip
-                        size="small"
-                        label={`Opus: ${
-                          settings.opus_mode === 'always'
-                            ? `Always (${settings.opus_bitrate || 128}k${settings.opus_downmix === false ? ' multi' : ' 2.0'})`
-                            : settings.opus_mode === 'prompt'
-                              ? `Prompt (${settings.opus_bitrate || 128}k${settings.opus_downmix === false ? ' multi' : ' 2.0'})`
-                              : 'Off'
-                        }`}
-                        sx={{
-                          height: 22,
-                          fontSize: '0.70rem',
-                          fontFamily: 'monospace',
-                          bgcolor:
-                            settings.opus_mode && settings.opus_mode !== 'off'
-                              ? isLight
-                                ? 'rgba(15, 23, 42, 0.10)'
-                                : 'rgba(148, 163, 184, 0.16)'
-                              : isLight
-                                ? 'rgba(15, 23, 42, 0.06)'
-                                : 'rgba(148, 163, 184, 0.08)',
-                          color:
-                            settings.opus_mode && settings.opus_mode !== 'off'
-                              ? 'text.primary'
-                              : 'text.secondary',
-                        }}
-                      />
-                    )}
-                    {['injection', 'internal_sync'].includes(selectedMod.id) && (
-                      <Chip
-                        size="small"
-                        label={`Audio Sync: ${settings.auto_audio ? 'Auto' : 'Manual'}`}
-                        sx={{
-                          height: 22,
-                          fontSize: '0.70rem',
-                          fontFamily: 'monospace',
-                          bgcolor: settings.auto_audio
-                            ? isLight
-                              ? 'rgba(15, 23, 42, 0.10)'
-                              : 'rgba(148, 163, 184, 0.16)'
-                            : isLight
-                              ? 'rgba(15, 23, 42, 0.06)'
-                              : 'rgba(148, 163, 184, 0.08)',
-                          color: settings.auto_audio
-                            ? 'text.primary'
-                            : 'text.secondary',
-                        }}
-                      />
-                    )}
-                    {['injection', 'sync_subs', 'sync_subs_mkv', 'internal_sync'].includes(
-                      selectedMod.id
-                    ) && (
-                      <>
-                        <Chip
-                          size="small"
-                          label={`Sub Sync: ${settings.auto_subs ? 'Auto' : 'Off'}`}
-                          sx={{
-                            height: 22,
-                            fontSize: '0.70rem',
-                            fontFamily: 'monospace',
-                            bgcolor: settings.auto_subs
-                              ? isLight
-                                ? 'rgba(15, 23, 42, 0.10)'
-                                : 'rgba(148, 163, 184, 0.16)'
-                              : isLight
-                                ? 'rgba(15, 23, 42, 0.06)'
-                                : 'rgba(148, 163, 184, 0.08)',
-                            color: settings.auto_subs ? 'text.primary' : 'text.secondary',
-                          }}
-                        />
-                        <Chip
-                          size="small"
-                          label={
-                            settings.enable_max_offset
-                              ? `Max Offset: ${settings.max_offset}s`
-                              : 'Max Offset: Unlimited'
-                          }
-                          sx={{
-                            height: 22,
-                            fontSize: '0.70rem',
-                            fontFamily: 'monospace',
-                            bgcolor: isLight
-                              ? 'rgba(15, 23, 42, 0.06)'
-                              : 'rgba(148, 163, 184, 0.08)',
-                            color: 'text.secondary',
-                          }}
-                        />
-                        {settings.preview_mpv && (
-                          <Chip
-                            size="small"
-                            label="mpv Preview: On"
-                            sx={{
-                              height: 22,
-                              fontSize: '0.70rem',
-                              fontFamily: 'monospace',
-                              bgcolor: isLight
-                                ? 'rgba(15, 23, 42, 0.10)'
-                                : 'rgba(148, 163, 184, 0.16)',
-                              color: 'text.primary',
-                            }}
-                          />
-                        )}
-                      </>
-                    )}
-                    <Chip
-                      size="small"
-                      label={`Notifications: ${settings.notify_on_finish ? 'On' : 'Off'}`}
-                      sx={{
-                        height: 22,
-                        fontSize: '0.70rem',
-                        fontFamily: 'monospace',
-                        bgcolor: settings.notify_on_finish
-                          ? isLight
-                            ? 'rgba(15, 23, 42, 0.10)'
-                            : 'rgba(148, 163, 184, 0.16)'
-                          : isLight
-                            ? 'rgba(15, 23, 42, 0.06)'
-                            : 'rgba(148, 163, 184, 0.08)',
-                        color: settings.notify_on_finish
-                          ? 'text.primary'
-                          : 'text.secondary',
-                      }}
-                    />
-                  </Box>
-
-                  {/* Dynamic Active Stream & Telemetry Inspector */}
-                  <Box
-                    data-testid="stream-telemetry-inspector"
-                    sx={{
-                      pt: 1.5,
-                      borderTop: isLight
-                        ? '1px solid rgba(15, 23, 42, 0.08)'
-                        : '1px solid rgba(148, 163, 184, 0.08)',
+                      height: terminalHeight > 280 ? 480 : 380,
                       display: 'flex',
                       flexDirection: 'column',
-                      gap: 1,
+                      minWidth: 0,
                     }}
                   >
-                    <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                        <GraphicEq sx={{ fontSize: 16, color: 'text.secondary' }} />
-                        <Typography
-                          variant="caption"
-                          fontWeight={500}
-                          sx={{
-                            fontSize: '0.8rem',
-                            color: 'text.primary',
-                          }}
-                        >
-                          Media Inspector
-                        </Typography>
-                      </Box>
-                      <Typography
-                        variant="caption"
-                        sx={{
-                          fontFamily: 'monospace',
-                          fontSize: '0.72rem',
-                          fontVariantNumeric: 'tabular-nums',
-                          color: isRunning ? 'text.primary' : 'text.secondary',
-                        }}
-                      >
-                        {isRunning
-                          ? `Running · ${formatDuration(elapsedSeconds)}`
-                          : mediaSummary
-                            ? mediaSummary.badge
-                            : 'Idle'}
-                      </Typography>
-                    </Box>
-
-                    {mediaSummary ? (
-                      <Box
-                        sx={{
-                          display: 'grid',
-                          gridTemplateColumns: '1fr 1fr',
-                          gap: 0.75,
-                        }}
-                      >
-                        <Box
-                          sx={{
-                            px: 1,
-                            py: 0.6,
-                            borderRadius: 1.25,
-                            bgcolor: isLight ? '#E8ECF2' : 'rgba(11, 15, 24, 0.55)',
-                            border: isLight
-                              ? '1px solid rgba(15, 23, 42, 0.08)'
-                              : '1px solid rgba(148, 163, 184, 0.08)',
-                          }}
-                        >
-                          <Typography variant="caption" sx={{ color: 'text.secondary', fontSize: '0.68rem', display: 'block' }}>
-                            Source Container
-                          </Typography>
-                          <Typography variant="caption" noWrap sx={{ fontFamily: 'monospace', fontWeight: 500, fontSize: '0.72rem', color: 'text.primary' }}>
-                            {mediaSummary.videoCodec ? `${mediaSummary.badge} • ${mediaSummary.videoCodec}` : mediaSummary.badge}
-                          </Typography>
-                        </Box>
-                        <Box
-                          sx={{
-                            px: 1,
-                            py: 0.6,
-                            borderRadius: 1.25,
-                            bgcolor: isLight ? '#E8ECF2' : 'rgba(11, 15, 24, 0.55)',
-                            border: isLight
-                              ? '1px solid rgba(15, 23, 42, 0.08)'
-                              : '1px solid rgba(148, 163, 184, 0.08)',
-                          }}
-                        >
-                          <Typography variant="caption" sx={{ color: 'text.secondary', fontSize: '0.68rem', display: 'block' }}>
-                            Audio & Sub Streams
-                          </Typography>
-                          <Typography variant="caption" noWrap sx={{ fontFamily: 'monospace', fontWeight: 500, fontSize: '0.72rem', color: 'text.primary' }}>
-                            {mediaSummary.kind === 'folder'
-                              ? `${mediaSummary.videoCount ?? 0} video(s)`
-                              : `${mediaSummary.audioCount || 0} Aud / ${mediaSummary.subCount || 0} Sub`}
-                          </Typography>
-                        </Box>
-                      </Box>
-                    ) : (
-                      <Typography
-                        variant="caption"
-                        sx={{
-                          color: 'text.secondary',
-                          fontSize: '0.73rem',
-                          px: 1,
-                          py: 0.75,
-                          borderRadius: 1.25,
-                          bgcolor: isLight ? '#E8ECF2' : 'rgba(11, 15, 24, 0.45)',
-                          border: isLight
-                            ? '1px solid rgba(15, 23, 42, 0.08)'
-                            : '1px solid rgba(148, 163, 184, 0.08)',
-                        }}
-                      >
-                        {isRunning
-                          ? currentSubTask || 'Executing media pipeline...'
-                          : 'Select or drop a media source to inspect container streams, codecs, and track flags.'}
-                      </Typography>
-                    )}
+                    {terminalElement}
                   </Box>
-
-                  <Box
-                    sx={{
-                      pt: 1.5,
-                      borderTop: isLight
-                        ? '1px solid rgba(15, 23, 42, 0.08)'
-                        : '1px solid rgba(148, 163, 184, 0.08)',
-                      display: 'flex',
-                      flexDirection: 'column',
-                      gap: 1,
-                    }}
-                  >
-                    <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                        <KeyboardOutlined sx={{ fontSize: 16, color: 'text.secondary' }} />
-                        <Typography
-                          variant="caption"
-                          fontWeight={500}
-                          sx={{
-                            fontSize: '0.8rem',
-                            color: 'text.primary',
-                          }}
-                        >
-                          Quick Shortcuts
-                        </Typography>
-                      </Box>
-                      <Button
-                        size="small"
-                        aria-label="Customize keyboard shortcuts"
-                        onClick={() => {
-                          setSettingsTab('shortcuts');
-                          setSettingsOpen(true);
-                        }}
-                        sx={{
-                          fontSize: '0.72rem',
-                          py: 0.25,
-                          px: 1,
-                          minWidth: 0,
-                          color: 'text.secondary',
-                          '&:hover': { color: 'text.primary' },
-                        }}
-                      >
-                        Customize
-                      </Button>
-                    </Box>
-                    <Box
-                      sx={{
-                        display: 'grid',
-                        gridTemplateColumns: '1fr 1fr',
-                        gap: 0.75,
-                      }}
-                    >
-                      {[
-                        { label: 'Launch', combo: shortcuts.launch_module },
-                        { label: 'Repeat', combo: shortcuts.repeat_last },
-                        { label: 'Settings', combo: shortcuts.open_settings },
-                        { label: 'Console', combo: shortcuts.toggle_terminal },
-                      ].map((sc) => (
-                        <Box
-                          key={sc.label}
-                          sx={{
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'space-between',
-                            px: 1,
-                            py: 0.5,
-                            borderRadius: 1.25,
-                            bgcolor: isLight ? '#E8ECF2' : 'rgba(11, 15, 24, 0.55)',
-                            border: isLight
-                              ? '1px solid rgba(15, 23, 42, 0.08)'
-                              : '1px solid rgba(148, 163, 184, 0.08)',
-                          }}
-                        >
-                          <Typography
-                            variant="caption"
-                            sx={{ color: 'text.secondary', fontSize: '0.72rem' }}
-                          >
-                            {sc.label}
-                          </Typography>
-                          <Typography
-                            variant="caption"
-                            sx={{
-                              fontFamily: 'monospace',
-                              fontWeight: 600,
-                              fontSize: '0.72rem',
-                              color: sc.combo ? 'text.primary' : 'text.secondary',
-                            }}
-                          >
-                            {formatShortcutDisplay(sc.combo) || '—'}
-                          </Typography>
-                        </Box>
-                      ))}
-                    </Box>
-                  </Box>
-
-                  {/* Side-by-Side Docked Terminal on lg+ */}
-                  {isDockedRight && (
-                    <Box
-                      data-testid="docked-terminal-container"
-                      sx={{
-                        height: terminalHeight > 280 ? 420 : 320,
-                        mt: 0.5,
-                        display: 'flex',
-                        flexDirection: 'column',
-                      }}
-                    >
-                      {terminalElement}
-                    </Box>
-                  )}
-                </Box>
+                )}
               </Box>
             </motion.div>
           </AnimatePresence>

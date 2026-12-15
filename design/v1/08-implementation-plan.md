@@ -76,3 +76,10 @@
 - **Code:** Per-increment target files
 - **Requirements:** QR-05
 - **Done when:** PR passes `npm run docs:check`, `web` lint/build/tests, and `cargo test --workspace`.
+
+## 9. UI Simplification & Full-Screen Settings Redesign
+
+- Group the sidebar into `Sync & Merge` and `Manage & Metadata`, simplify the module workspace (paired header/description, single contextual Media Inspector, compact Active Profile strip, removal of duplicate inspector and Quick Shortcuts card), and replace the Settings modal with the full-screen two-pane `SettingsView` (`General`, `Audio & Subtitles`, `Integrations`, `Keyboard Shortcuts`, `System & Updates`).
+- **Code:** `web/src/App.jsx`, `web/src/components/Sidebar.jsx`, `web/src/components/SettingsView.jsx`, `web/src/components/settings/*`, `DESIGN.md`
+- **Requirements:** FR-08, FR-09, FR-14, QR-05
+- **Done when:** `cd web && npm run lint && npm run build && npm test` and `npm run docs:check` pass green.
