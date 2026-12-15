@@ -44,9 +44,9 @@ export default function UpdateSettings({ updater, running }) {
             {!info ? 'Loading update information...' : info.platform === 'windows'
               ? 'Automatic updates are available in the Windows installer edition. Portable and development builds are updated manually.'
               : info.platform === 'linux'
-              ? 'Use the Linux AppImage to enable automatic updates. Standalone binaries and development builds are updated manually.'
+              ? 'Automatic updates apply to Linux AppImage builds. System packages (.deb, .rpm) and development builds are updated manually.'
               : info.platform === 'macos'
-              ? 'Run the release version of SyncForge.app to enable automatic updates. Development builds are updated manually.'
+              ? 'Run the Apple Silicon release of SyncForge.app to enable automatic updates. Development builds are updated manually.'
               : 'Automatic updates support Windows installer, macOS app, and Linux AppImage releases. Download a desktop build from GitHub Releases.'}
           </Typography>
           {error && <Alert severity="error">{error}</Alert>}

@@ -10,9 +10,11 @@ async function releaseAssets(t) {
   t.after(() => rm(directory, { recursive: true, force: true }));
   const { version } = JSON.parse(await readFile(new URL('../src-tauri/tauri.conf.json', import.meta.url)));
   const files = [
-    `SyncForge-Windows-${version}-setup.exe`,
-    `SyncForge-macOS-${version}.tar.gz`,
-    `SyncForge-Linux-${version}-x86_64.AppImage`,
+    `SyncForge-Windows-x64-${version}-setup.exe`,
+    `SyncForge-Windows-arm64-${version}-setup.exe`,
+    `SyncForge-macOS-AppleSilicon-${version}.tar.gz`,
+    `SyncForge-Linux-x64-${version}.AppImage`,
+    `SyncForge-Linux-arm64-${version}.AppImage`,
   ];
   for (const file of files) {
     await writeFile(path.join(directory, file), 'test update bundle');
@@ -21,13 +23,20 @@ async function releaseAssets(t) {
   return { directory, version, files };
 }
 
-test('manifest includes Windows, universal macOS, and Linux with matching signatures', async t => {
+test('manifest includes all 5 signed targets and omits darwin-x86_64', async t => {
   const { directory, version, files } = await releaseAssets(t);
   const manifest = await createUpdateManifest(directory, 'itsmrma/SyncForge', `v${version}`);
-  assert.deepEqual(Object.keys(manifest.platforms).sort(), ['darwin-aarch64', 'darwin-x86_64', 'linux-x86_64', 'windows-x86_64']);
+  assert.deepEqual(
+    Object.keys(manifest.platforms).sort(),
+    ['darwin-aarch64', 'linux-aarch64', 'linux-x86_64', 'windows-aarch64', 'windows-x86_64'],
+  );
+  assert.equal(manifest.platforms['darwin-x86_64'], undefined);
   for (const [target, file] of [
-    ['windows-x86_64', files[0]], ['darwin-aarch64', files[1]],
-    ['darwin-x86_64', files[1]], ['linux-x86_64', files[2]],
+    ['windows-x86_64', files[0]],
+    ['windows-aarch64', files[1]],
+    ['darwin-aarch64', files[2]],
+    ['linux-x86_64', files[3]],
+    ['linux-aarch64', files[4]],
   ]) {
     assert.equal(manifest.platforms[target].url, `https://github.com/itsmrma/SyncForge/releases/download/v${version}/${file}`);
     assert.equal(manifest.platforms[target].signature, `signature-for-${file}`);
@@ -41,7 +50,7 @@ test('manifest rejects a wrong release tag or invalid repository', async t => {
   await assert.rejects(createUpdateManifest(directory, 'invalid/repo/extra', `v${version}`), /Invalid release repository/);
 });
 
-for (const index of [0, 1, 2]) {
+for (const index of [0, 1, 2, 3, 4]) {
   for (const failure of ['missing bundle', 'empty bundle', 'missing signature', 'empty signature']) {
     test(`manifest fails closed for ${failure} on bundle ${index}`, async t => {
       const { directory, version, files } = await releaseAssets(t);

@@ -120,7 +120,16 @@ for (const platform of ['windows', 'linux', 'macos']) {
     await expect(section.getByRole('link', { name: 'Open releases' })).toHaveAttribute('href', 'https://github.com/itsmrma/SyncForge/releases/latest');
     await expect(section.getByRole('checkbox')).toHaveCount(0);
     expect(await page.evaluate(() => window.updateChecks)).toBe(0);
-    await expect(section).toContainText(platform === 'windows' ? 'Windows installer' : platform === 'linux' ? 'Linux AppImage' : 'SyncForge.app');
+    if (platform === 'windows') {
+      await expect(section).toContainText('Windows installer');
+    } else if (platform === 'linux') {
+      await expect(section).toContainText('Linux AppImage');
+      await expect(section).toContainText('.deb');
+      await expect(section).toContainText('.rpm');
+    } else {
+      await expect(section).toContainText('SyncForge.app');
+      await expect(section).toContainText('Apple Silicon');
+    }
   });
 }
 

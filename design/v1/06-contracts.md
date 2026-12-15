@@ -100,7 +100,7 @@ Shared DTOs (`PathsInput`, `RunResult`, `Track`, `ToolStatus`) are defined in [D
 - **Commands:** `updater_info() -> Value`, `download_update(on_progress: Channel<Value>) -> Result<Value, String>`, `install_update() -> Result<(), String>`
 - **Requirements:** FR-11, FR-14, QR-03
 - **Validation & error cases:**
-  - Non-release or unsupported package (e.g. dev build, Windows portable, standalone Linux binary): returns error requiring Windows installer, macOS `.app`, or Linux AppImage.
+  - Non-release or unsupported package (e.g. dev build, Windows portable, Linux `.deb`/`.rpm` system package): returns error requiring Windows installer, macOS Apple Silicon `.app`, or Linux AppImage.
   - Non-HTTPS `download_url` in update manifest: rejected with `"The update download URL must use HTTPS."`.
   - `install_update` invoked while `run_lock` is held: rejected with `"Wait for the current media task to finish before restarting."`.
 

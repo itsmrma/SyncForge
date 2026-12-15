@@ -49,11 +49,20 @@ jobs:
       matrix:
         include:
           - os: windows-latest
-            os_label: Windows
+            os_label: Windows-x64
+            arch: x64
+          - os: windows-11-arm
+            os_label: Windows-arm64
+            arch: arm64
           - os: ubuntu-22.04
-            os_label: Linux
+            os_label: Linux-x64
+            arch: x64
+          - os: ubuntu-22.04-arm
+            os_label: Linux-arm64
+            arch: arm64
           - os: macos-latest
-            os_label: macOS
+            os_label: macOS-AppleSilicon
+            arch: AppleSilicon
 
     steps:
     - name: Checkout code
@@ -71,16 +80,16 @@ jobs:
     - name: Rust Cache
       uses: Swatinem/rust-cache@v2
 
-    - name: Install both macOS Rust targets
+    - name: Install macOS Apple Silicon Rust target
       if: runner.os == 'macOS'
-      run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
+      run: rustup target add aarch64-apple-darwin
 
     - name: Install Linux system dependencies
       if: runner.os == 'Linux'
       run: |
         sudo apt-get update
         sudo apt-get install -y libwebkit2gtk-4.1-dev librsvg2-dev patchelf libgtk-3-dev libayatana-appindicator3-dev || sudo apt-get install -y libwebkit2gtk-4.1-dev librsvg2-dev patchelf libgtk-3-dev libappindicator3-dev
-        sudo apt-get install -y libfuse2 file xdg-utils
+        sudo apt-get install -y libfuse2 file xdg-utils rpm
 
     - name: Setup Node
       uses: actions/setup-node@v7
@@ -108,16 +117,15 @@ jobs:
           exit 1
         fi
         if [ "${{ runner.os }}" = "macOS" ]; then
-          # Tauri merges only the main binary; the bundler also includes our second Cargo binary.
-          npx --prefix web tauri build --no-bundle --target universal-apple-darwin
-          lipo -create target/aarch64-apple-darwin/release/syncforge-cli target/x86_64-apple-darwin/release/syncforge-cli -output target/universal-apple-darwin/release/syncforge-cli
-          npx --prefix web tauri bundle --bundles app --target universal-apple-darwin
+          npx --prefix web tauri build --bundles app --target aarch64-apple-darwin
+          cargo build --release --no-default-features --bin syncforge-cli --target aarch64-apple-darwin
         elif [ "${{ runner.os }}" = "Windows" ]; then
           npx --prefix web tauri build --bundles nsis
+          cargo build --release --no-default-features --bin syncforge-cli
         else
-          npx --prefix web tauri build --bundles appimage
+          npx --prefix web tauri build --bundles appimage,deb,rpm
+          cargo build --release --no-default-features --bin syncforge-cli
         fi
-        cargo build --release --no-default-features --bin syncforge-cli
 
     - name: Package executables and signed update bundles
       shell: bash
@@ -129,36 +137,27 @@ jobs:
         fi
         mkdir -p dist
         if [ "${{ runner.os }}" = "macOS" ]; then
-          MACOS_BUNDLE=target/universal-apple-darwin/release/bundle/macos
-          # Tauri ad-hoc signs the universal .app before creating/signing its update archive.
+          MACOS_BUNDLE=target/aarch64-apple-darwin/release/bundle/macos
+          # Tauri ad-hoc signs the Apple Silicon .app before creating/signing its update archive.
           # Do not mutate the bundle after the updater archive/signature has been created.
           codesign --verify --deep --strict "$MACOS_BUNDLE/SyncForge.app"
-          lipo "$MACOS_BUNDLE/SyncForge.app/Contents/MacOS/SyncForge" -verify_arch x86_64 arm64
-          lipo "$MACOS_BUNDLE/SyncForge.app/Contents/MacOS/syncforge-cli" -verify_arch x86_64 arm64
-          codesign --force -s - target/release/syncforge-cli
+          codesign --force -s - target/aarch64-apple-darwin/release/syncforge-cli
           # Package .app preserving macOS permissions and resource forks
-          ditto -c -k --sequesterRsrc --keepParent "$MACOS_BUNDLE/SyncForge.app" "dist/SyncForge-macOS-${VERSION}-app.zip"
-          cp "$MACOS_BUNDLE/SyncForge.app.tar.gz" "dist/SyncForge-macOS-${VERSION}.tar.gz"
-          cp "$MACOS_BUNDLE/SyncForge.app.tar.gz.sig" "dist/SyncForge-macOS-${VERSION}.tar.gz.sig"
-          # Standalone headless CLI binary for macOS
-          cp target/release/syncforge-cli "dist/syncforge-cli-macOS-${VERSION}"
-          chmod +x "dist/syncforge-cli-macOS-${VERSION}"
-          tar -czvf "dist/syncforge-cli-macOS-${VERSION}.tar.gz" -C target/release syncforge-cli
+          ditto -c -k --sequesterRsrc --keepParent "$MACOS_BUNDLE/SyncForge.app" "dist/SyncForge-macOS-AppleSilicon-${VERSION}-app.zip"
+          cp "$MACOS_BUNDLE/SyncForge.app.tar.gz" "dist/SyncForge-macOS-AppleSilicon-${VERSION}.tar.gz"
+          cp "$MACOS_BUNDLE/SyncForge.app.tar.gz.sig" "dist/SyncForge-macOS-AppleSilicon-${VERSION}.tar.gz.sig"
+          tar -czvf "dist/syncforge-cli-macOS-AppleSilicon-${VERSION}.tar.gz" -C target/aarch64-apple-darwin/release syncforge-cli
         elif [ "${{ runner.os }}" = "Windows" ]; then
-          cp target/release/SyncForge.exe "dist/SyncForge-Windows-${VERSION}-portable.exe"
-          cp target/release/syncforge-cli.exe "dist/syncforge-cli-Windows-${VERSION}.exe"
-          cp target/release/bundle/nsis/*-setup.exe "dist/SyncForge-Windows-${VERSION}-setup.exe"
-          cp target/release/bundle/nsis/*-setup.exe.sig "dist/SyncForge-Windows-${VERSION}-setup.exe.sig"
+          cp target/release/SyncForge.exe "dist/SyncForge-Windows-${{ matrix.arch }}-${VERSION}-portable.exe"
+          cp target/release/syncforge-cli.exe "dist/syncforge-cli-Windows-${{ matrix.arch }}-${VERSION}.exe"
+          cp target/release/bundle/nsis/*-setup.exe "dist/SyncForge-Windows-${{ matrix.arch }}-${VERSION}-setup.exe"
+          cp target/release/bundle/nsis/*-setup.exe.sig "dist/SyncForge-Windows-${{ matrix.arch }}-${VERSION}-setup.exe.sig"
         else
-          cp target/release/bundle/appimage/*.AppImage "dist/SyncForge-Linux-${VERSION}-x86_64.AppImage"
-          cp target/release/bundle/appimage/*.AppImage.sig "dist/SyncForge-Linux-${VERSION}-x86_64.AppImage.sig"
-          # Standalone direct Linux binaries (GUI + Headless CLI)
-          cp target/release/SyncForge "dist/SyncForge-Linux-${VERSION}"
-          chmod +x "dist/SyncForge-Linux-${VERSION}"
-          tar -czvf "dist/SyncForge-Linux-${VERSION}.tar.gz" -C target/release SyncForge
-          cp target/release/syncforge-cli "dist/syncforge-cli-Linux-${VERSION}"
-          chmod +x "dist/syncforge-cli-Linux-${VERSION}"
-          tar -czvf "dist/syncforge-cli-Linux-${VERSION}.tar.gz" -C target/release syncforge-cli
+          cp target/release/bundle/appimage/*.AppImage "dist/SyncForge-Linux-${{ matrix.arch }}-${VERSION}.AppImage"
+          cp target/release/bundle/appimage/*.AppImage.sig "dist/SyncForge-Linux-${{ matrix.arch }}-${VERSION}.AppImage.sig"
+          cp target/release/bundle/deb/*.deb "dist/SyncForge-Linux-${{ matrix.arch }}-${VERSION}.deb"
+          cp target/release/bundle/rpm/*.rpm "dist/SyncForge-Linux-${{ matrix.arch }}-${VERSION}.rpm"
+          tar -czvf "dist/syncforge-cli-Linux-${{ matrix.arch }}-${VERSION}.tar.gz" -C target/release syncforge-cli
         fi
 
     - name: Save release assets
