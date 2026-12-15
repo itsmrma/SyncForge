@@ -29,7 +29,9 @@ async function launch(page, options = {}) {
 
 async function settings(page) {
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
-  const section = page.getByTestId('update-settings');
+  const view = page.getByTestId('settings-view');
+  await view.getByRole('tab', { name: 'System & Updates' }).click();
+  const section = view.getByTestId('update-settings');
   await section.scrollIntoViewIfNeeded();
   return section;
 }
@@ -41,7 +43,7 @@ test('background download survives settings closing and only installs on request
   await expect(section.getByRole('status')).toHaveText('Checking for updates...');
   await page.evaluate(() => window.updateProgress({ downloaded: 50, total: 100 }));
   await expect(section.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '50');
-  await page.getByRole('button', { name: 'Done', exact: true }).click();
+  await page.getByRole('button', { name: 'Back to workspace' }).click();
   await page.evaluate(() => window.finishDownload());
   await expect(page.getByRole('button', { name: 'View update' })).toBeVisible();
   await page.getByRole('button', { name: 'View update' }).click();
@@ -104,7 +106,7 @@ test('restart is disabled until a media task finishes', async ({ page }) => {
   const section = await settings(page);
   await expect(section.getByRole('button', { name: 'Restart to install' })).toBeDisabled();
   await expect(section).toContainText('Wait for the current media task');
-  await page.getByRole('button', { name: 'Done', exact: true }).click();
+  await page.getByRole('button', { name: 'Back to workspace' }).click();
   await page.evaluate(() => window.finishTask());
   await page.getByRole('button', { name: 'OK', exact: true }).click();
   await settings(page);

@@ -33,6 +33,7 @@ import InputDialog from './components/InputDialog';
 import MatcherDialog from './components/MatcherDialog';
 import SyncPreviewDialog from './components/SyncPreviewDialog';
 import CliExportDialog from './components/CliExportDialog';
+import SettingsView from './components/SettingsView';
 import Sidebar from './components/Sidebar';
 import PathInput from './components/PathInput';
 import { getAppTheme } from './theme';
@@ -1267,6 +1268,7 @@ export default function App() {
           onSelect={(mod) => {
             setSelectedMod(mod);
             setFieldErrors({ video: '', sub: '' });
+            setSettingsOpen(false);
           }}
           running={isRunning}
           hasRun={hasRun}
@@ -1297,6 +1299,20 @@ export default function App() {
               Version {updater.version} is ready to install. Restart when your work is finished.
             </Alert>
           )}
+          {settingsOpen ? (
+            <SettingsView
+              updater={updater}
+              running={isRunning}
+              onClose={() => setSettingsOpen(false)}
+              settings={settings}
+              onChange={setSettings}
+              shortcuts={shortcuts}
+              onShortcutsChange={setShortcuts}
+              initialCategory={settingsTab}
+              onCategoryChange={setSettingsTab}
+            />
+          ) : (
+            <>
           {/* Scrollable Workspace Content Area */}
           <Box
             sx={{
@@ -2046,7 +2062,17 @@ export default function App() {
                         size="small"
                         aria-label="Configure active profile"
                         onClick={() => {
-                          setSettingsTab('general');
+                          const targetCat = [
+                            'stream_manager',
+                            'sync_subs',
+                            'sync_subs_mkv',
+                            'injection',
+                            'custom_merge',
+                            'internal_sync',
+                          ].includes(selectedMod.id)
+                            ? 'audio_subtitles'
+                            : 'general';
+                          setSettingsTab(targetCat);
                           setSettingsOpen(true);
                         }}
                         sx={{
@@ -2499,6 +2525,8 @@ export default function App() {
             </Button>
           </Box>
         )}
+            </>
+          )}
       </Box>
       </Box>
 
