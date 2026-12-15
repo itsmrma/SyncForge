@@ -8,7 +8,7 @@
 
 ## 1. Context and Goals
 
-SyncForge automates multi-track Matroska/MKV synchronization, subtitle alignment, stream filtering, metadata flag editing, and lossless merging across a Desktop GUI, a standalone headless CLI, and an MCP server ([SPEC.1](00-project-specification.md#1-goal), [SPEC.2](00-project-specification.md#2-context-what-already-exists-and-what-is-to-be-developed)).
+SyncForge automates multi-track Matroska/MKV synchronization, subtitle alignment, stream filtering, metadata flag editing, and lossless merging across a Desktop GUI and a standalone headless CLI ([SPEC.1](00-project-specification.md#1-goal), [SPEC.2](00-project-specification.md#2-context-what-already-exists-and-what-is-to-be-developed)).
 
 ---
 
@@ -27,8 +27,8 @@ SyncForge automates multi-track Matroska/MKV synchronization, subtitle alignment
 | FR-09 | **Interactive Selection, Batch Matcher & Repeat Last**: The system supports interactive track/file selection, manual or episode-based batch pairing, and Repeat Last restoration of module, directories, and matcher ordering. | [SPEC.3](00-project-specification.md#3-what-the-system-must-do) | Test: Playwright and Rust tests verify `ask_input`/`resolve_input`, `ask_matcher`/`resolve_matcher`, and `repeat: true` restoring prior choices (or returning error when no prior run exists). |
 | FR-10 | **Task Cancellation & Atomic Output Safety**: When `stop_task` is called, the system terminates active subprocess trees, removes partial `.syncforge-part-*.mkv` files, preserves completed outputs, and allows an in-flight `mkvpropedit` write to finish. | [SPEC.3](00-project-specification.md#3-what-the-system-must-do), [OQ.1](01-open-questions-and-answers.md#1-partial-outputs-on-cancellation-or-failure) | Test: Cancelling a running `mkvmerge` task deletes the staged `.syncforge-part-*.mkv` file and leaves the target path untouched; `mkvpropedit` completes before cancellation is reported. |
 | FR-11 | **Single-Task Concurrency Guard**: The system permits at most one active media task at a time and rejects concurrent `run_module` or `install_update` calls while busy. | [SPEC.5](00-project-specification.md#5-expectations), [OQ.6](01-open-questions-and-answers.md#6-concurrent-tasks-and-application-update-installation) | Test: Invoking `run_module` or `install_update` while `run_lock` is held returns `status: "busy"` or an error without releasing the active task's lock. |
-| FR-12 | **Headless CLI & JSON Workflow Scripts**: `syncforge-cli` (and `SyncForge <subcommand>`) executes all 7 modules via CLI flags (`-y` unattended or `stdin` interactive), declarative JSON scripts (`script`), and diagnostics (`inspect`, `delay`, `preview`, `tools`, `modules`, `config`). | [SPEC.3](00-project-specification.md#3-what-the-system-must-do), [OQ.4](01-open-questions-and-answers.md#4-headless-cli-and-mcp-interaction-when-choices-are-omitted) | Test: Rust CLI unit/integration tests verify module normalization, semantic track resolution (`ID`, ISO language, `a:/s:/v:`), JSON script parsing, and `--json` output. |
-| FR-13 | **MCP Stdio Server**: The Node.js MCP server exposes 20 tools (media inspection, delay calculation, processing modules, batch execution, OpenSubtitles search/download/config), 3 resources, and 3 prompts over stdio. | [SPEC.3](00-project-specification.md#3-what-the-system-must-do), [OQ.4](01-open-questions-and-answers.md#4-headless-cli-and-mcp-interaction-when-choices-are-omitted), [OQ.5](01-open-questions-and-answers.md#5-shared-user-configuration-and-api-credentials) | Test: `npm run mcp:test` verifies MCP tool registration, resource reads, prompt retrieval, and tool error handling. |
+| FR-12 | **Headless CLI & JSON Workflow Scripts**: `syncforge-cli` (and `SyncForge <subcommand>`) executes all 7 modules via CLI flags (`-y` unattended or `stdin` interactive), declarative JSON scripts (`script`), and diagnostics (`inspect`, `delay`, `preview`, `tools`, `modules`, `config`). | [SPEC.3](00-project-specification.md#3-what-the-system-must-do), [OQ.4](01-open-questions-and-answers.md#4-headless-cli-interaction-when-choices-are-omitted) | Test: Rust CLI unit/integration tests verify module normalization, semantic track resolution (`ID`, ISO language, `a:/s:/v:`), JSON script parsing, and `--json` output. |
+| FR-13 | **Online Subtitles & Standalone CLI Utilities**: `syncforge-cli` provides native OpenSubtitles REST API v1 integration (`opensubtitles` `search`, `download`, `auto-sync`, `hash`, `config` with 64-bit `moviehash` and shared credentials) and standalone utilities (`extract track|attachments`, `convert-opus`, `sync-sub`, `match`). | [SPEC.3](00-project-specification.md#3-what-the-system-must-do), [OQ.4](01-open-questions-and-answers.md#4-headless-cli-interaction-when-choices-are-omitted), [OQ.5](01-open-questions-and-answers.md#5-shared-user-configuration-and-api-credentials) | Test: Rust unit and mock HTTP tests verify 64-bit `moviehash`, OpenSubtitles search/download/auto-fetch fallback, episode matching, and CLI subcommands. |
 | FR-14 | **Portable Tool Discovery & Signed Auto-Updates**: The system discovers external CLI tools in portable app-adjacent folders and `PATH`, reports tool status, and downloads/installs signed HTTPS updates only on supported release packages. | [SPEC.3](00-project-specification.md#3-what-the-system-must-do), [OQ.6](01-open-questions-and-answers.md#6-concurrent-tasks-and-application-update-installation), [OQ.7](01-open-questions-and-answers.md#7-portable-external-tool-discovery) | Test: Rust tests verify `supports_updates` per platform/package type, HTTPS URL enforcement, and `check_all_tools()` / `check_external_tools` status reporting. |
 
 ---
@@ -51,7 +51,7 @@ SyncForge automates multi-track Matroska/MKV synchronization, subtitle alignment
 |---|---|---|
 | CON-01 | Desktop backend is written in Rust with Tauri v2 (`src-tauri/`). | [SPEC.4](00-project-specification.md#4-interfaces-and-constraints) |
 | CON-02 | Desktop frontend is built with React 19, MUI v9, and Vite (`web/`). | [SPEC.4](00-project-specification.md#4-interfaces-and-constraints) |
-| CON-03 | MCP server is implemented in Node.js >= 18 using `@modelcontextprotocol/sdk` over stdio (`mcp/`). | [SPEC.4](00-project-specification.md#4-interfaces-and-constraints) |
+| CON-03 | CLI HTTP/TLS integration uses pure-Rust `reqwest` + `rustls` (`ring` crypto provider), avoiding native OpenSSL or external Node.js runtime dependencies. | [SPEC.4](00-project-specification.md#4-interfaces-and-constraints) |
 | CON-04 | Media container operations rely on external CLI binaries (`mkvmerge`, `mkvextract`, `mkvpropedit`, `ffmpeg`, `ffsubsync`, optional `mpv`). | [SPEC.4](00-project-specification.md#4-interfaces-and-constraints) |
 | CON-05 | Distributed under the MIT License; OpenSubtitles integration is restricted to personal, non-commercial use with user-supplied API keys. | [SPEC.6](00-project-specification.md#6-out-of-scope) |
 
@@ -63,7 +63,7 @@ SyncForge automates multi-track Matroska/MKV synchronization, subtitle alignment
 |---|---|---|---|
 | ASM-01 | The output directory resides on a local or mounted filesystem supporting file rename within the same directory. | Team (needed for atomic staging) | Cross-device rename fails; staging would need copy-then-delete fallback. |
 | ASM-02 | Required external CLI binaries are installed on `PATH` or placed in portable folders next to the binary. | [SPEC.4](00-project-specification.md#4-interfaces-and-constraints) | Media tasks fail with executable-not-found errors until tools are provided. |
-| ASM-03 | Users invoking online subtitle search/download provide a valid OpenSubtitles.com Consumer API key. | [SPEC.2](00-project-specification.md#2-context-what-already-exists-and-what-is-to-be-developed) | OpenSubtitles MCP tools return an authentication/API-key configuration error. |
+| ASM-03 | Users invoking online subtitle search/download provide a valid OpenSubtitles.com Consumer API key. | [SPEC.2](00-project-specification.md#2-context-what-already-exists-and-what-is-to-be-developed) | `syncforge-cli opensubtitles` returns an authentication/API-key configuration error. |
 
 ---
 
@@ -72,7 +72,7 @@ SyncForge automates multi-track Matroska/MKV synchronization, subtitle alignment
 | ID | Excluded from SyncForge | Source | Note |
 |---|---|---|---|
 | OUT-01 | Video stream re-encoding or transcoding | [SPEC.6](00-project-specification.md#6-out-of-scope) | Video tracks are always stream-copied losslessly; only audio supports optional Opus transcoding. |
-| OUT-02 | Multi-user authentication or remote web server mode | [SPEC.6](00-project-specification.md#6-out-of-scope) | SyncForge is a local single-user workstation/CLI/MCP tool. |
+| OUT-02 | Multi-user authentication or remote web server mode | [SPEC.6](00-project-specification.md#6-out-of-scope) | SyncForge is a local single-user workstation/CLI tool. |
 | OUT-03 | Cloud media hosting or streaming server | [SPEC.6](00-project-specification.md#6-out-of-scope) | Operates solely on local/mounted filesystems. |
 | OUT-04 | Commercial OpenSubtitles API redistribution | [SPEC.6](00-project-specification.md#6-out-of-scope) | Prohibited by OpenSubtitles Terms of Service. |
 
@@ -84,8 +84,8 @@ SyncForge automates multi-track Matroska/MKV synchronization, subtitle alignment
 |---|---|---|
 | 7.1 | How is millisecond audio waveform cross-correlation computed natively without external Python DSP dependencies? | FR-05, FR-07, QR-01, [OQ.2](01-open-questions-and-answers.md#2-audio-delay-window-and-unusable-audio) |
 | 7.2 | How are MKV outputs written so cancellation or crash never leaves a half-written target file? | FR-10, QR-02, [OQ.1](01-open-questions-and-answers.md#1-partial-outputs-on-cancellation-or-failure), ASM-01 |
-| 7.3 | How do the Tauri desktop GUI and headless CLI share the exact same backend orchestration without coupling the CLI binary to WebView/GUI crates? | FR-09, FR-12, QR-04, CON-01, [OQ.4](01-open-questions-and-answers.md#4-headless-cli-and-mcp-interaction-when-choices-are-omitted) |
+| 7.3 | How do the Tauri desktop GUI and headless CLI share the exact same backend orchestration without coupling the CLI binary to WebView/GUI crates? | FR-09, FR-12, QR-04, CON-01, [OQ.4](01-open-questions-and-answers.md#4-headless-cli-interaction-when-choices-are-omitted) |
 | 7.4 | How are repeated `mkvmerge -J` inspections avoided during batch workflows without serving stale track data after edits? | FR-01..FR-07, QR-01 |
-| 7.5 | How do GUI, CLI, and MCP share persistent settings and OpenSubtitles credentials consistently across OSes? | FR-12, FR-13, QR-03, [OQ.5](01-open-questions-and-answers.md#5-shared-user-configuration-and-api-credentials) |
+| 7.5 | How do GUI and CLI share persistent settings and OpenSubtitles credentials consistently across OSes? | FR-12, FR-13, QR-03, [OQ.5](01-open-questions-and-answers.md#5-shared-user-configuration-and-api-credentials) |
 | 7.6 | How is mutual exclusion guaranteed between media processing tasks and signed application update installation? | FR-11, FR-14, QR-03, [OQ.6](01-open-questions-and-answers.md#6-concurrent-tasks-and-application-update-installation) |
 | 7.7 | How are external CLI subprocesses terminated cleanly on cancellation across Windows, macOS, and Linux? | FR-10, CON-04, [OQ.1](01-open-questions-and-answers.md#1-partial-outputs-on-cancellation-or-failure) |

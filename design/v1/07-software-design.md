@@ -108,9 +108,10 @@ classDiagram
 | `Api`, `ApiInner`, `RepeatState` | `src-tauri/src/ui/backend.rs` | Single-task admission control, callback routing, Repeat Last, media inspection | FR-08, FR-09, FR-10, FR-11, C-01..C-05 |
 | `FrontendBridge` | `src-tauri/src/ui/backend.rs` | UI/CLI abstraction trait decoupling orchestration from Tauri | FR-09, FR-12, QR-04, ADR-0003 |
 | `TauriWindowBridge` | `src-tauri/src/lib.rs` | Desktop WebView `eval()` + `rfd` native dialog bridge (`gui` feature) | FR-09, FR-10, C-03 |
-| `CliBridge` | `src-tauri/src/cli.rs` | Non-interactive `-y` / `stdin` bridge for `syncforge-cli` | FR-12, C-08, C-09 |
+| `CliBridge` | `src-tauri/src/cli.rs` | Non-interactive `-y` / `stdin` bridge and CLI subcommand handlers for `syncforge-cli` | FR-12, FR-13, C-08, C-09, C-10, C-11, C-12 |
 | `TaskProgress`, `TaskError` | `src-tauri/src/core/tasks.rs` | Thread-local cooperative cancellation and output/warning counters | FR-10, C-02 |
 | `RuntimeConfig` | `src-tauri/src/core/config.rs` | Per-run configuration snapshot and `config.json` persistence | FR-08, C-06, ADR-0005 |
+| `opensubtitles`, `matcher` | `src-tauri/src/core/{opensubtitles.rs, matcher.rs}` | OpenSubtitles REST v1 client (`moviehash`, search, download, auto-sync) and episode key matching | FR-13, C-11, C-12, ADR-0005 |
 
 ### 1.2 Media Core, Subprocess, and Updater Layer
 

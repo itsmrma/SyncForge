@@ -17,8 +17,8 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  web-and-mcp:
-    name: Frontend & MCP Checks
+  web:
+    name: Frontend & Docs Checks
     runs-on: ubuntu-latest
     steps:
       - name: Checkout code
@@ -52,14 +52,6 @@ jobs:
 
       - name: Run Web tests (Playwright)
         working-directory: web
-        run: npm test
-
-      - name: Install MCP dependencies
-        working-directory: mcp
-        run: npm ci
-
-      - name: Run MCP integration tests
-        working-directory: mcp
         run: npm test
 
   rust-backend:

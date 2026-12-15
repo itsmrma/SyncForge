@@ -28,8 +28,7 @@ removes decorative gradients, glows, and glass effects, replaces uppercase label
 - **Self-Sync Audio & Subtitles (In-Place):** synchronize audio delay, subtitle tracks, or both within an existing standalone video file against reference dialogue/speech in-place, without requiring external video files or secondary muxing.
 - **Headless CLI & Script Automation (`syncforge-cli`):** lightweight standalone CLI tool (compiled without WebView/GUI dependencies) supporting all 7 modules via CLI flags or `.json` workflow scripts, plus a built-in **CLI Command** generator in the GUI.
 - **Live Tool Detection (Portable Mode):** real-time indicators in Settings (**Settings → Portable Mode & External Tools**) showing whether external CLI tools (`mkvmerge`, `mkvextract`, `mkvpropedit`, `ffmpeg`, `ffsubsync`, `mpv`) are found in `PATH` or the local app directory, with green/red status badges and detected path tooltips.
-- **Online Subtitle Search (OpenSubtitles):** find and download missing subtitles directly by title, IMDb/TMDb ID, episode, or exact 64-bit video `moviehash`, and automatically align them to audio speech.
-- **AI Agent Automation (MCP Server):** full Model Context Protocol server giving AI agents (Claude Desktop, Cursor, Claude Code, Cline) 100% functional parity with the GUI (see [MCP.md](MCP.md)).
+- **Online Subtitle Search (OpenSubtitles):** find, download, hash-match, and auto-align subtitles directly from `syncforge-cli opensubtitles` by title, IMDb/TMDb ID, episode, or exact 64-bit video `moviehash`, sharing credentials with GUI Settings.
 
 Track dialogs show MKVToolNix IDs, language, codec, names, and flags. The sidebar
 collapses to an icon rail, wraps long module titles onto multiple lines for full readability when resized, and prevents text selection during drag gestures. Use **File** or
@@ -88,28 +87,9 @@ SyncForge provides a lightweight, standalone CLI binary (**`syncforge-cli`**) co
 - **All 7 Modules Supported**: Run `stream_manager`, `set_default`, `sync_subs`, `sync_subs_mkv`, `injection`, `custom_merge`, and `internal_sync` directly from the terminal.
 - **Automated & Interactive Modes**: Pass semantic CLI flags (by track ID `1,2` or language code `ita,eng,jpn`) with `-y` (`--yes`) for 100% unattended scripting, or omit flags to use interactive `stdin` prompts.
 - **JSON Workflow Scripts**: Execute single tasks or multi-step pipelines with `syncforge-cli script workflow.json`.
+- **OpenSubtitles & Standalone Utilities**: Search, download, and auto-sync subtitles (`syncforge-cli opensubtitles`), extract tracks or font attachments (`syncforge-cli extract`), convert audio to Opus (`syncforge-cli convert-opus`), align standalone subtitle files (`syncforge-cli sync-sub`), and diagnose episode pairing (`syncforge-cli match`).
 - **Diagnostic Subcommands**: Inspect media (`syncforge-cli inspect`), calculate FFT audio delay (`syncforge-cli delay`), preview sync in `mpv` (`syncforge-cli preview`), and verify external tools (`syncforge-cli tools`).
 - See **[CLI.md](CLI.md)** for the complete CLI guide, flag reference, and JSON script examples.
-
-## AI Agent Automation & MCP Server
-
-SyncForge includes a native **Model Context Protocol (MCP)** server on stdio (`mcp/index.js`), enabling AI agents in **Claude Desktop**, **Claude Code**, **Cursor**, **Windsurf**, and **Cline** to execute all media operations programmatically.
-
-- **20 Autonomous Tools**: Media inspection, WaveSync waveform delay calculation, external subtitle alignment with `ffsubsync`, `mkvpropedit` metadata flag editing, stream filtering, track merging, Opus conversion, font extraction, episode matching, full batch folder execution, and OpenSubtitles configuration.
-- **Online Subtitle Discovery**: Direct OpenSubtitles.com search, video 64-bit `moviehash` calculation, and automated download + alignment.
-- **Shared Configuration**: OpenSubtitles API keys entered in GUI Settings (**Settings → Subtitles & Synchronization**) are saved to `~/.config/syncforge/config.json` and automatically loaded by AI agents and MCP tools.
-- **Client Setup**: Add to your client's MCP configuration:
-  ```json
-  {
-    "mcpServers": {
-      "syncforge": {
-        "command": "node",
-        "args": ["/ABSOLUTE/PATH/TO/SyncForge/mcp/index.js"]
-      }
-    }
-  }
-  ```
-- See **[MCP.md](MCP.md)** for full documentation, tool schemas, and prompt templates.
 
 ## Run from source (Development)
 
@@ -179,23 +159,11 @@ Other useful development commands from the repository root:
 - **Headless CLI** (`syncforge-cli`, without GUI/WebView dependencies): `cargo run --no-default-features --bin syncforge-cli -- --help`
 - **Production bundle**: `npm run build`
 
-### Model Context Protocol (MCP) Server
-```sh
-# Install MCP dependencies:
-cd mcp && npm ci && cd ..
-
-# Run MCP server tests:
-npm run mcp:test
-
-# Launch MCP server:
-npm run mcp
-```
-
 ## Development
 
 Rust backend code is under `src-tauri/src`, separated into `core`, `features`, and `ui`.
 React frontend source is under `web/src`, with separate components, module definitions,
-IPC bridge, and theme. MCP server implementation is under `mcp/`.
+IPC bridge, and theme.
 Rust regression, cancellation, and integration tests are in `src-tauri/tests`; browser
 integration tests are in `web/tests`.
 

@@ -1209,9 +1209,9 @@ export default function SettingsDialog({
                     variant="caption"
                     sx={{ color: 'text.secondary', fontSize: '0.72rem', lineHeight: 1.4 }}
                   >
-                    Required for searching and downloading missing subtitles directly through AI
-                    agents and MCP tools. The key is stored in your local configuration and shared
-                    across the GUI and AI assistants.
+                    Required for searching and downloading missing subtitles directly via{' '}
+                    <code>syncforge-cli</code>. The key is stored in your local configuration and
+                    shared across the GUI and CLI.
                   </Typography>
 
                   <TextField

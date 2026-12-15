@@ -39,10 +39,15 @@ syncforge-cli tools --json
 | `script` | `syncforge-cli script <FILE.json> [--json]` | Execute a single job or a multi-step batch pipeline defined in a JSON workflow file. |
 | `inspect` | `syncforge-cli inspect <PATH> [--json]` | Inspect a media file (tracks, IDs, languages, codecs, default/forced flags, attachments) or folder summary. |
 | `delay` | `syncforge-cli delay <REF> <TGT> [OPTIONS]` | Calculate the exact millisecond audio offset between two media files using pure-Rust FFT cross-correlation. |
-| `preview` | `syncforge-cli preview --target <VIDEO> [OPTIONS]` | Launch `mpv` with real-time audio and subtitle delay offsets to audition synchronization. |
+| `preview` | `syncforge-cli preview --target <VIDEO> [OPTIONS]` | Launch `mpv` with real-time audio and subtitle delay offsets (or `--dry-run` to print the command). |
+| `opensubtitles` | `syncforge-cli opensubtitles <ACTION> [OPTIONS]` | Search, download, hash, configure, or auto-sync subtitles via OpenSubtitles.com (`alias: osub`). |
+| `extract` | `syncforge-cli extract <track\|attachments> [OPTIONS]` | Extract a specific track (`mkvextract tracks`) or all font attachments from an MKV file. |
+| `convert-opus` | `syncforge-cli convert-opus -i <INPUT> -o <OUT.opus> [OPTIONS]` | Convert an audio track/media file to Opus via FFmpeg (`alias: opus`). |
+| `sync-sub` | `syncforge-cli sync-sub -v <VIDEO> -s <SUB> -o <OUT_SUB> [OPTIONS]` | Align a standalone external subtitle file (`.srt`, `.ass`, `.vtt`) to video audio with `ffsubsync`. |
+| `match` | `syncforge-cli match -v <TARGET> -s <SOURCE> [--json]` | Match target and source episode files across paths or directories by episode key. |
 | `tools` | `syncforge-cli tools [--json]` | Check availability and resolved paths of `mkvmerge`, `mkvextract`, `mkvpropedit`, `ffmpeg`, `ffsubsync`, and `mpv`. |
 | `modules` | `syncforge-cli modules [--json]` | List all 7 processing modules, their aliases, required inputs, and applicable CLI flags. |
-| `config` | `syncforge-cli config [show\|path\|set\|reset]` | Read or modify the persistent SyncForge user configuration (`config.json`). |
+| `config` | `syncforge-cli config [show\|path\|get\|set\|reset]` | Read or modify the persistent SyncForge user configuration (`config.json`). |
 
 ---
 
@@ -316,12 +321,19 @@ syncforge-cli delay ./bdrip.mkv ./webdl.mkv --json
 ### 3. Audition Sync in `mpv` (`preview`)
 ```bash
 syncforge-cli preview --target ./bdrip.mkv --audio ./webdl.mkv --audio-delay 420 --sub ./subs.srt --sub-delay -150 --start 00:05:00
+
+# Print the generated mpv command without launching mpv:
+syncforge-cli preview --target ./bdrip.mkv --audio-delay 420 --dry-run --json
 ```
 
 ### 4. Manage Persistent User Configuration (`config`)
 ```bash
-# Show current config JSON:
+# Show current config JSON (OpenSubtitles secrets are masked by default; pass --reveal to show):
 syncforge-cli config show
+syncforge-cli config show --reveal
+
+# Read a single config key:
+syncforge-cli config get opus_bitrate
 
 # Print path to config.json:
 syncforge-cli config path
@@ -332,6 +344,51 @@ syncforge-cli config set default_output_dir "D:/Muxed"
 
 # Reset configuration to defaults:
 syncforge-cli config reset
+```
+
+### 5. Search, Download & Auto-Sync Subtitles (`opensubtitles` / `osub`)
+Uses the OpenSubtitles.com REST API v1 with credentials from `--api-key`, `OPENSUBTITLES_API_KEY`, or `~/.config/syncforge/config.json` (shared with GUI Settings).
+```bash
+# Save API key and optional VIP/JWT token to shared config.json:
+syncforge-cli opensubtitles config --api-key YOUR_API_KEY
+syncforge-cli opensubtitles config --json
+
+# Compute 64-bit OpenSubtitles moviehash for a local video:
+syncforge-cli opensubtitles hash ./movie.mkv --json
+
+# Search by video moviehash, title, IMDb/TMDb ID, or episode:
+syncforge-cli opensubtitles search -f ./movie.mkv -l it,en --json
+syncforge-cli opensubtitles search -q "The Matrix" --imdb-id tt0133093 -l en --type movie
+
+# Download a subtitle by file_id:
+syncforge-cli opensubtitles download --file-id 123456 -o ./movie.it.srt --format srt
+
+# All-in-one: hash video (with clean-filename fallback), download best match, and align via ffsubsync:
+syncforge-cli opensubtitles auto-sync -v ./movie.mkv -o ./movie.it.srt -l it --max-offset 60 --json
+```
+
+### 6. Extract Tracks & Font Attachments (`extract`)
+```bash
+# Extract a specific track by ID or language code:
+syncforge-cli extract track -v ./episode.mkv --track ita -o ./episode.it.srt --json
+
+# Extract all embedded font/file attachments (.ttf, .otf) to a directory:
+syncforge-cli extract attachments -v ./episode.mkv -o ./fonts --json
+```
+
+### 7. Standalone Opus Audio Conversion (`convert-opus` / `opus`)
+```bash
+syncforge-cli convert-opus -i ./episode.mkv -o ./audio.opus --bitrate 128 --downmix --json
+```
+
+### 8. Standalone Subtitle Alignment (`sync-sub`)
+```bash
+syncforge-cli sync-sub -v ./episode.mkv -s ./raw.srt -o ./synced.srt --max-offset 60 --json
+```
+
+### 9. Episode Matching Diagnostics (`match`)
+```bash
+syncforge-cli match -v ./BDRip_Folder -s ./Subtitles_Folder --json
 ```
 
 ---

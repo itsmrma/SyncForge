@@ -14,7 +14,7 @@
 | 2 | Waveform & Subtitle Sync | Pure-Rust FFT `audio_sync`, `sync_subs`, `sync_subs_mkv`, `injection`, `custom_merge`, `internal_sync` | 1 | Maintainer | Completed |
 | 3 | Desktop GUI & Tauri IPC | `Api`, `TauriWindowBridge`, React/MUI workspace, batch matcher, Repeat Last, `mpv` preview | 1, 2 | Maintainer | Completed |
 | 4 | Headless CLI | `syncforge-cli` (`--no-default-features`), `CliBridge`, JSON workflow scripts, diagnostics | 1, 2, 3 | Maintainer | Completed |
-| 5 | MCP Server & OpenSubtitles | `mcp/index.js` stdio server (20 tools, 3 resources, 3 prompts), OpenSubtitles REST integration | 1, 2 | Maintainer | Completed |
+| 5 | CLI OpenSubtitles & Utilities | Native Rust OpenSubtitles REST v1 (`opensubtitles`), episode `matcher`, `extract`, `convert-opus`, `sync-sub`, `match`, `preview --dry-run` | 1, 2, 4 | Maintainer | Completed |
 | 6 | Portable Tools & Auto-Updates | Portable binary discovery, live tool badges, signed HTTPS updater with `InstallReservation` | 3, 4 | Maintainer | Completed |
 | 7 | Structured Project Design | `design/v1/` documentation suite, `AGENTS.md` two-way loop, PR template, `npm run docs:check` | 1..6 | Maintainer | In Progress |
 | 8 | Ongoing Feature Increments | Future changes following `OQ -> REQ -> ADR -> CTR -> SWD -> Code -> PLAN` | 7 | Team / AI Agents | Planned |
@@ -49,12 +49,12 @@
 - **Requirements:** FR-12, QR-04 · **Contracts:** C-08, C-09, C-10
 - **Done when:** `cargo check --no-default-features --bin syncforge-cli`, `cargo test --workspace`, and `node --test scripts/cli-shell.test.mjs` pass.
 
-## 5. MCP Stdio Server and OpenSubtitles Integration
+## 5. CLI OpenSubtitles & Standalone Media Utilities
 
-- Node.js MCP server (`mcp/index.js`) exposing 20 tools, 3 resources, and 3 prompts, sharing `~/.config/syncforge/config.json` / `%APPDATA%\syncforge\config.json` with Rust GUI/CLI.
-- **Code:** `mcp/{index.js, tools.js, resources.js, prompts.js, opensubtitles.js, media.js, test.js}`
-- **Requirements:** FR-13, QR-03 · **Contracts:** C-11, C-12, C-13, C-14
-- **Done when:** `npm run mcp:test` passes all MCP server integration assertions.
+- Native Rust OpenSubtitles REST v1 client (`core/opensubtitles.rs`), episode key matcher (`core/matcher.rs`), and CLI subcommands (`opensubtitles`, `extract`, `convert-opus`, `sync-sub`, `match`, `preview --dry-run`, `config get`/`--reveal`), sharing `~/.config/syncforge/config.json` / `%APPDATA%\syncforge\config.json` with the GUI.
+- **Code:** `src-tauri/src/core/{opensubtitles.rs, matcher.rs, mkv_tools.rs}`, `src-tauri/src/cli.rs`, `src-tauri/src/main.rs`
+- **Requirements:** FR-13, QR-03 · **Contracts:** C-10, C-11, C-12
+- **Done when:** `cargo test --workspace` and `cargo check --no-default-features --bin syncforge-cli` pass all OpenSubtitles mock HTTP, moviehash, matcher, and CLI subcommand tests.
 
 ## 6. Portable Tool Discovery and Signed Automatic Updates
 
@@ -66,8 +66,8 @@
 ## 7. Structured Project Design and Automated Consistency Checks
 
 - Create `design/v1/` (`00`..`08` and `adr/ADR-0001`..`ADR-0006`), update `AGENTS.md` with context pointers and two-way loop guardrails, add `.github/pull_request_template.md`, reconcile "7 modules" drift in existing docs, and enforce consistency via `scripts/design-docs.test.mjs` in CI.
-- **Code:** `design/v1/*`, `AGENTS.md`, `.github/pull_request_template.md`, `scripts/design-docs.test.mjs`, `.github/workflows/ci.yml`, `package.json`, `README.md`, `PRODUCT.md`, `MCP.md`, `docs/DEVELOPMENT.md`
-- **Requirements:** QR-05 · **Contracts:** C-01..C-14
+- **Code:** `design/v1/*`, `AGENTS.md`, `.github/pull_request_template.md`, `scripts/design-docs.test.mjs`, `.github/workflows/ci.yml`, `package.json`, `README.md`, `PRODUCT.md`, `CLI.md`, `docs/DEVELOPMENT.md`
+- **Requirements:** QR-05 · **Contracts:** C-01..C-12
 - **Done when:** `npm run docs:check` passes all structural, backward-reference, ID-free Mermaid, and traceability checks in CI.
 
 ## 8. Ongoing Feature Increments (Two-Way Loop)
@@ -75,4 +75,4 @@
 - Every future feature or bugfix affecting behavior, contracts, or architecture starts by updating `design/v1/` (`OQ` -> `REQ` -> `ADR` -> `CTR` -> `SWD`), implements one increment at a time, and updates `PLAN` in the same PR.
 - **Code:** Per-increment target files
 - **Requirements:** QR-05
-- **Done when:** PR passes `npm run docs:check`, `npm run mcp:test`, `web` lint/build/tests, and `cargo test --workspace`.
+- **Done when:** PR passes `npm run docs:check`, `web` lint/build/tests, and `cargo test --workspace`.

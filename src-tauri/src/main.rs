@@ -13,23 +13,7 @@ fn should_run_headless_cli(args: &[String]) -> bool {
     if first.starts_with("-psn_") {
         return false;
     }
-    matches!(
-        first.as_str(),
-        "run"
-            | "script"
-            | "inspect"
-            | "delay"
-            | "preview"
-            | "tools"
-            | "modules"
-            | "config"
-            | "help"
-            | "-h"
-            | "--help"
-            | "version"
-            | "-V"
-            | "--version"
-    ) || syncforge_lib::cli::normalize_module_id(first).is_some()
+    syncforge_lib::cli::is_cli_subcommand(first)
 }
 
 fn main() {

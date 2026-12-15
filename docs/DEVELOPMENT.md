@@ -8,8 +8,7 @@ standalone headless CLI. `lib.rs` and `main.rs` wire Tauri v2 IPC commands,
 window lifecycle events, and headless CLI dispatch.
 
 The frontend source is in `web/src`. Vite builds into `web/dist`, which Tauri embeds
-into the native binary. The MCP stdio server lives in `mcp/`, and living project
-design documentation lives in `design/v1/`.
+into the native binary, and living project design documentation lives in `design/v1/`.
 
 ## Source setup
 
@@ -35,16 +34,15 @@ npx playwright install --only-shell chromium
 npm test
 cd ..
 cargo test --workspace
-npm run mcp:test
 npm run docs:check
 ```
 
 Browser tests cover file/folder selection, dialogs, source ordering, sidebar
 collapse/resize, terminal scrolling, module-specific settings, and Tauri v2 IPC.
 Rust tests verify task lifecycle, cancellation, staged muxing, metadata caching,
-pure-Rust FFT waveform alignment, and all seven processing modes.
-MCP and design checks verify stdio server tools/resources/prompts and `design/v1/`
-traceability and consistency rules.
+pure-Rust FFT waveform alignment, OpenSubtitles REST integration, episode matching,
+and all seven processing modes.
+Design checks verify `design/v1/` traceability and consistency rules.
 
 ## Distributions
 

@@ -8,23 +8,20 @@
 
 ## 1. System Overview
 
-SyncForge separates its **core media orchestration** (Rust) from its three user/agent entry points (Desktop GUI, Headless CLI, and MCP Stdio Server). External media binaries (`mkvmerge`, `mkvextract`, `mkvpropedit`, `ffmpeg`, `ffsubsync`, `mpv`) execute as isolated child process groups.
+SyncForge separates its **core media orchestration** (Rust) from its two user/automation entry points (Desktop GUI and Headless CLI). External media binaries (`mkvmerge`, `mkvextract`, `mkvpropedit`, `ffmpeg`, `ffsubsync`, `mpv`) execute as isolated child process groups.
 
 ```mermaid
 flowchart LR
-    USER["Media Curator"] -->|"UI actions & dialogs"| GUI["Desktop GUI<br/><i>React 19 + MUI v9</i>"]
+    USER["Media Curator / Automation"] -->|"UI actions & dialogs"| GUI["Desktop GUI<br/><i>React 19 + MUI v9</i>"]
     USER -->|"flags, scripts, stdin"| CLI["Headless CLI<br/><i>syncforge-cli</i>"]
-    AGENT["AI Agent Client"] -->|"MCP stdio JSON-RPC"| MCP["MCP Stdio Server<br/><i>Node.js</i>"]
 
-    GUI -->|"IPC commands & callbacks"| BACK["Rust Backend & Core Engine<br/><i>Api, 7 Modules, FFT, Cache, Updater</i>"]
+    GUI -->|"IPC commands & callbacks"| BACK["Rust Backend & Core Engine<br/><i>Api, 7 Modules, FFT, Cache, OpenSubtitles, Updater</i>"]
     CLI -->|"direct Rust calls via bridge"| BACK
 
     BACK -->|"spawn process groups"| EXT["External CLI Tools<br/><i>MKVToolNix, FFmpeg, ffsubsync, mpv</i>"]
-    MCP -->|"spawn CLI / media tools"| EXT
     BACK -->|"read / atomic staged write"| FS[("Local Media & User Config")]
-    MCP -->|"read / write config.json"| FS
     BACK -->|"HTTPS manifest & signed bundle"| GH["GitHub Releases"]
-    MCP -->|"HTTPS REST API v1"| OSUB["OpenSubtitles API"]
+    BACK -->|"HTTPS REST API v1"| OSUB["OpenSubtitles API"]
 ```
 
 ---
@@ -55,6 +52,7 @@ flowchart TB
         TASK["tasks.rs<br/><i>TaskProgress, TaskError, cancel</i>"]
         UTIL["utils.rs<br/><i>run_subprocess, atomic staging, logs</i>"]
         CFG["config.rs<br/><i>RuntimeConfig & config.json</i>"]
+        OSUBC["opensubtitles.rs & matcher.rs<br/><i>OpenSubtitles REST & Episode Matcher</i>"]
         NOTIF["notifications.rs<br/><i>desktop notifications</i>"]
     end
 
@@ -81,7 +79,7 @@ flowchart TB
 | **MKV Tools & Cache (`core/mkv_tools.rs`)** | Developed, Rust | Run `mkvmerge -J`, parse `MkvMetadata`/`Track`, cache by `(filepath, size, modified_ns)` | FR-01, FR-02, FR-04, FR-05, FR-06, FR-07, QR-01 | [ADR-0004](adr/ADR-0004.md) |
 | **Process & Staging Core (`core/processes.rs`, `core/utils.rs`, `core/tasks.rs`)** | Developed, Rust | Portable tool discovery, process-group spawning/kill, `.syncforge-part-<uuid>.mkv` atomic rename, cooperative cancellation | FR-10, FR-14, QR-02, QR-04, CON-04 | [ADR-0002](adr/ADR-0002.md) |
 | **Config & Notifications (`core/config.rs`, `core/notifications.rs`)** | Developed, Rust | Manage `RuntimeConfig`, read/write `config.json`, send OS finish notifications | FR-08, FR-12, QR-03 | [ADR-0005](adr/ADR-0005.md) |
+| **OpenSubtitles & Matcher (`core/opensubtitles.rs`, `core/matcher.rs`)** | Developed, Rust | OpenSubtitles REST v1 search/download/auto-sync (`moviehash`, `reqwest` + `rustls`), episode key extraction & pairing | FR-13, QR-03, CON-03, CON-05 | [ADR-0005](adr/ADR-0005.md) |
 | **Application Updater (`updater.rs`)** | Developed, Rust (`gui` feature) | Check release eligibility, enforce HTTPS + signatures, acquire `InstallReservation` on `run_lock` before install | FR-11, FR-14, QR-03 | [ADR-0006](adr/ADR-0006.md) |
-| **Headless CLI (`cli.rs`, `bin/syncforge-cli.rs`)** | Developed, Rust (`--no-default-features`) | Parse CLI flags and JSON workflow scripts, resolve semantic track selectors, implement `CliBridge`, run diagnostics | FR-12, QR-04 | [ADR-0003](adr/ADR-0003.md), [ADR-0005](adr/ADR-0005.md) |
-| **MCP Stdio Server (`mcp/*.js`)** | Developed, Node.js | Expose 20 tools, 3 resources, 3 prompts, and OpenSubtitles REST v1 integration sharing `config.json` | FR-13, QR-03, CON-03, CON-05 | [ADR-0005](adr/ADR-0005.md) |
+| **Headless CLI (`cli.rs`, `bin/syncforge-cli.rs`)** | Developed, Rust (`--no-default-features`) | Parse CLI flags and JSON workflow scripts, resolve semantic track selectors, implement `CliBridge`, run diagnostics, OpenSubtitles, and standalone media utilities | FR-12, FR-13, QR-04 | [ADR-0003](adr/ADR-0003.md), [ADR-0005](adr/ADR-0005.md) |
 | **External Media Tools** | External CLI binaries | Container inspection/muxing/flag edits (`MKVToolNix`), audio extraction/Opus (`ffmpeg`), speech sub sync (`ffsubsync`), preview (`mpv`) | CON-04 | [ADR-0001](adr/ADR-0001.md), [ADR-0002](adr/ADR-0002.md) |
