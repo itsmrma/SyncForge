@@ -1293,27 +1293,81 @@ test('terminal drawer is immediately visible without scrolling on non-maximized 
   await expect(searchInput).toBeVisible();
 });
 
-test('redesigned settings categories render without accordions while shortcuts categories remain collapsible', async ({ page }) => {
+test('all settings categories including shortcuts render without accordions or expand/collapse toggles', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   const settingsView = page.getByTestId('settings-view');
   await expect(settingsView).toBeVisible();
 
-  // Redesigned categories have zero Collapse All / Expand All buttons
-  for (const tabName of ['General', 'Audio & Subtitles', 'Integrations', 'System & Updates']) {
+  // All five categories have zero Collapse All / Expand All buttons and zero accordion toggles
+  for (const tabName of ['General', 'Audio & Subtitles', 'Integrations', 'Keyboard Shortcuts', 'System & Updates']) {
     await settingsView.getByRole('tab', { name: tabName }).click();
     await expect(settingsView.getByRole('button', { name: /Collapse All|Expand All/i })).toHaveCount(0);
+    await expect(settingsView.locator('[role="button"][aria-expanded]')).toHaveCount(0);
   }
 
-  // Switch to Keyboard Shortcuts tab
+  // Shortcut groups are directly visible in Keyboard Shortcuts
   await settingsView.getByRole('tab', { name: 'Keyboard Shortcuts' }).click();
-  const shortcutsCollapseAll = settingsView.getByRole('button', { name: 'Collapse All' });
-  await expect(shortcutsCollapseAll).toBeVisible();
+  const shortcutsPage = settingsView.getByTestId('shortcuts-page');
+  await expect(shortcutsPage).toContainText('Execution & Task Control');
+  await expect(shortcutsPage).toContainText('Workspace & Diagnostics');
+  await expect(shortcutsPage).toContainText('Quick Module Switching');
+});
 
-  // Collapse all shortcut groups
-  await shortcutsCollapseAll.click();
-  const shortcutsExpandAll = settingsView.getByRole('button', { name: 'Expand All' });
-  await expect(shortcutsExpandAll).toBeVisible();
+test('Keyboard Shortcuts filters by label, group, and combo, clears via adornment, and keeps Settings open on Esc in sub-dialogs', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  const settingsView = page.getByTestId('settings-view');
+  await settingsView.getByRole('tab', { name: 'Keyboard Shortcuts' }).click();
+
+  const shortcutsPage = settingsView.getByTestId('shortcuts-page');
+  const filterInput = shortcutsPage.getByPlaceholder('Filter shortcuts...');
+
+  // Filter by action label
+  await filterInput.fill('Terminal');
+  await expect(shortcutsPage.getByTestId('shortcut-row-toggle_terminal')).toBeVisible();
+  await expect(shortcutsPage.getByTestId('shortcut-row-launch_module')).toHaveCount(0);
+
+  // Clear via integrated input adornment
+  await shortcutsPage.getByRole('button', { name: 'Clear filter' }).click();
+  await expect(filterInput).toHaveValue('');
+  await expect(shortcutsPage.getByTestId('shortcut-row-launch_module')).toBeVisible();
+
+  // Filter by group name
+  await filterInput.fill('Workspace & Diagnostics');
+  await expect(shortcutsPage.getByTestId('shortcut-row-open_settings')).toBeVisible();
+  await expect(shortcutsPage.getByTestId('shortcut-row-launch_module')).toHaveCount(0);
+
+  // Filter by key combination
+  await filterInput.fill('Ctrl+2');
+  await expect(shortcutsPage.getByTestId('shortcut-row-module_2')).toBeVisible();
+  await expect(shortcutsPage.getByTestId('shortcut-row-open_settings')).toHaveCount(0);
+
+  // Empty state when no shortcuts match
+  await filterInput.fill('nonexistent-shortcut-query');
+  await expect(shortcutsPage).toContainText('No shortcuts matched');
+  await shortcutsPage.getByRole('button', { name: 'Clear filter' }).click();
+
+  // Esc inside capture dialog dismisses ONLY the capture dialog (does not bind Esc or close Settings)
+  const openSettingsRow = shortcutsPage.getByTestId('shortcut-row-open_settings');
+  await openSettingsRow.click();
+  const captureDialog = page.getByTestId('shortcut-capture-dialog');
+  await expect(captureDialog).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(captureDialog).not.toBeVisible();
+  await expect(settingsView).toBeVisible();
+  await expect(shortcutsPage.getByTestId('shortcut-modified-open_settings')).toHaveCount(0);
+
+  // Esc inside conflict dialog dismisses ONLY the conflict dialog (does not close Settings)
+  await openSettingsRow.click();
+  await expect(captureDialog).toBeVisible();
+  await page.keyboard.press('Control+l');
+  const conflictDialog = page.getByTestId('shortcut-conflict-dialog');
+  await expect(conflictDialog).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(conflictDialog).not.toBeVisible();
+  await expect(settingsView).toBeVisible();
+  await expect(shortcutsPage.getByTestId('shortcut-modified-open_settings')).toHaveCount(0);
 });
 
 test('CLI Command generator dialog builds syncforge-cli command and JSON script from active module', async ({ page }) => {

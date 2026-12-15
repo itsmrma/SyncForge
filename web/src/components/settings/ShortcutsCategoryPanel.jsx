@@ -3,7 +3,6 @@ import {
   Box,
   Button,
   Chip,
-  Collapse,
   Dialog,
   IconButton,
   InputAdornment,
@@ -14,12 +13,9 @@ import {
 import ClearIcon from '@mui/icons-material/Clear';
 import EditOutlined from '@mui/icons-material/EditOutlined';
 import InfoOutlined from '@mui/icons-material/InfoOutlined';
-import KeyboardArrowDown from '@mui/icons-material/KeyboardArrowDown';
 import KeyboardOutlined from '@mui/icons-material/KeyboardOutlined';
 import RestartAlt from '@mui/icons-material/RestartAlt';
 import SearchOutlined from '@mui/icons-material/SearchOutlined';
-import UnfoldLessOutlined from '@mui/icons-material/UnfoldLessOutlined';
-import UnfoldMoreOutlined from '@mui/icons-material/UnfoldMoreOutlined';
 import WarningAmberRounded from '@mui/icons-material/WarningAmberRounded';
 import {
   ALL_SHORTCUT_ITEMS,
@@ -38,11 +34,6 @@ export default function ShortcutsCategoryPanel({
   const [editingShortcut, setEditingShortcut] = useState(null);
   const [conflictState, setConflictState] = useState(null);
   const [shortcutFilter, setShortcutFilter] = useState('');
-  const [expandedShortcutGroups, setExpandedShortcutGroups] = useState({
-    'Task Execution & Merging': true,
-    'Workspace & Diagnostics': true,
-    'Quick Module Switching': true,
-  });
 
   useEffect(() => {
     onSubDialogChange?.(Boolean(editingShortcut || conflictState));
@@ -55,6 +46,18 @@ export default function ShortcutsCategoryPanel({
   useEffect(() => {
     if (!editingShortcut || conflictState) return;
     const handleCaptureKeyDown = (e) => {
+      if (
+        (e.key === 'Escape' || e.key === 'Esc') &&
+        !e.ctrlKey &&
+        !e.metaKey &&
+        !e.altKey &&
+        !e.shiftKey
+      ) {
+        e.preventDefault();
+        e.stopPropagation();
+        setEditingShortcut(null);
+        return;
+      }
       const combo = formatEventToShortcut(e);
       if (!combo) return;
       e.preventDefault();
@@ -85,26 +88,6 @@ export default function ShortcutsCategoryPanel({
     window.addEventListener('keydown', handleCaptureKeyDown, true);
     return () => window.removeEventListener('keydown', handleCaptureKeyDown, true);
   }, [editingShortcut, conflictState, shortcuts, onShortcutsChange]);
-
-  const toggleShortcutGroup = (cat) => {
-    setExpandedShortcutGroups((prev) => ({
-      ...prev,
-      [cat]: prev[cat] === undefined ? false : !prev[cat],
-    }));
-  };
-
-  const allShortcutsExpanded = useMemo(() => {
-    return Object.values(expandedShortcutGroups).every(Boolean);
-  }, [expandedShortcutGroups]);
-
-  const toggleAllShortcuts = () => {
-    const nextVal = !allShortcutsExpanded;
-    const next = {};
-    SHORTCUT_GROUPS.forEach((g) => {
-      next[g.category] = nextVal;
-    });
-    setExpandedShortcutGroups(next);
-  };
 
   const handleResetSingleShortcut = (item) => {
     const defaultCombo = DEFAULT_SHORTCUTS[item.id];
@@ -233,29 +216,6 @@ export default function ShortcutsCategoryPanel({
             )}
             <Button
               size="small"
-              variant="text"
-              onClick={toggleAllShortcuts}
-              startIcon={
-                allShortcutsExpanded ? (
-                  <UnfoldLessOutlined sx={{ fontSize: 14 }} />
-                ) : (
-                  <UnfoldMoreOutlined sx={{ fontSize: 14 }} />
-                )
-              }
-              sx={{
-                fontSize: '0.74rem',
-                height: 40,
-                px: 1.25,
-                color: 'primary.light',
-                textTransform: 'none',
-                fontWeight: 600,
-                flexShrink: 0,
-              }}
-            >
-              {allShortcutsExpanded ? 'Collapse All' : 'Expand All'}
-            </Button>
-            <Button
-              size="small"
               variant="outlined"
               aria-label="Reset all shortcuts"
               disabled={modifiedCount === 0}
@@ -290,98 +250,37 @@ export default function ShortcutsCategoryPanel({
           </Box>
         ) : (
           filteredShortcutGroups.map((group) => (
-            <Box
-              key={group.category}
-              sx={(theme) => ({
-                flexShrink: 0,
-                borderRadius: 2.5,
-                border: '1px solid',
-                borderColor: 'divider',
-                bgcolor: theme.palette.mode === 'light' ? '#FFFFFF' : '#111622',
-                overflow: 'hidden',
-              })}
-            >
+            <Box key={group.category} sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
               <Box
-                role="button"
-                tabIndex={0}
-                aria-expanded={expandedShortcutGroups[group.category] !== false}
-                onClick={() => toggleShortcutGroup(group.category)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' || e.key === ' ') {
-                    e.preventDefault();
-                    toggleShortcutGroup(group.category);
-                  }
-                }}
-                sx={(theme) => ({
+                sx={{
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'space-between',
-                  px: 2,
-                  py: 1.15,
-                  cursor: 'pointer',
-                  userSelect: 'none',
-                  borderBottom:
-                    expandedShortcutGroups[group.category] !== false ? '1px solid' : 'none',
-                  borderColor: 'divider',
-                  bgcolor: theme.palette.mode === 'light' ? '#F4F6F9' : '#0B0F18',
-                  transition: 'background-color 0.15s ease',
-                  '&:hover': {
-                    bgcolor: theme.palette.mode === 'light' ? '#ECEFF4' : '#0E1320',
-                  },
-                })}
+                  gap: 2,
+                  px: 0.25,
+                }}
               >
-                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.25 }}>
-                  <KeyboardOutlined sx={{ color: group.color, fontSize: 17 }} />
-                  <Typography
-                    variant="subtitle2"
-                    fontWeight={600}
-                    sx={{
-                      color: group.color,
-                      fontSize: '0.80rem',
-                    }}
-                  >
-                    {group.category}
-                  </Typography>
-                </Box>
-
-                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                  <Chip
-                    size="small"
-                    label={`${group.items.length} shortcut${group.items.length === 1 ? '' : 's'}`}
-                    sx={{
-                      height: 20,
-                      fontSize: '0.66rem',
-                      fontWeight: 600,
-                      bgcolor: 'action.hover',
-                      color: 'text.secondary',
-                      border: '1px solid',
-                      borderColor: 'divider',
-                    }}
-                  />
-                  <Box
-                    aria-hidden="true"
-                    sx={{
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      p: 0.25,
-                      color: 'text.secondary',
-                      transition: 'transform 0.2s cubic-bezier(0.4, 0, 0.2, 1)',
-                      transform:
-                        expandedShortcutGroups[group.category] !== false
-                          ? 'rotate(180deg)'
-                          : 'rotate(0deg)',
-                    }}
-                  >
-                    <KeyboardArrowDown sx={{ fontSize: 18 }} />
-                  </Box>
-                </Box>
+                <Typography
+                  variant="subtitle1"
+                  fontWeight={600}
+                  sx={{ fontSize: '0.92rem', lineHeight: 1.3 }}
+                >
+                  {group.category}
+                </Typography>
+                <Typography variant="caption" color="text.secondary" sx={{ fontSize: '0.72rem' }}>
+                  {group.items.length} shortcut{group.items.length === 1 ? '' : 's'}
+                </Typography>
               </Box>
 
-              <Collapse
-                in={expandedShortcutGroups[group.category] !== false}
-                timeout="auto"
-                unmountOnExit={false}
+              <Box
+                sx={(theme) => ({
+                  flexShrink: 0,
+                  borderRadius: 2,
+                  border: '1px solid',
+                  borderColor: 'divider',
+                  bgcolor: theme.palette.mode === 'light' ? '#FFFFFF' : '#111622',
+                  overflow: 'hidden',
+                })}
               >
                 <Box sx={{ display: 'flex', flexDirection: 'column' }}>
                   {group.items.map((item, index) => {
@@ -553,7 +452,7 @@ export default function ShortcutsCategoryPanel({
                     );
                   })}
                 </Box>
-              </Collapse>
+              </Box>
             </Box>
           ))
         )}
@@ -619,22 +518,25 @@ export default function ShortcutsCategoryPanel({
           <strong style={{ color: 'inherit' }}>{editingShortcut?.label}</strong>:
         </Typography>
         <Box
-          sx={{
+          sx={(theme) => ({
             py: 2.25,
             px: 2,
             borderRadius: 2,
-            bgcolor: 'rgba(7, 10, 16, 0.85)',
+            bgcolor:
+              theme.palette.mode === 'light'
+                ? 'rgba(241, 243, 247, 0.9)'
+                : 'rgba(7, 10, 16, 0.85)',
             border: '1px dashed rgba(99, 102, 241, 0.5)',
             display: 'flex',
             flexDirection: 'column',
             alignItems: 'center',
             gap: 1,
-          }}
+          })}
         >
           <Typography
             variant="caption"
             sx={{
-              color: '#818CF8',
+              color: 'primary.main',
               fontFamily: 'monospace',
               fontWeight: 600,
             }}
@@ -643,9 +545,9 @@ export default function ShortcutsCategoryPanel({
           </Typography>
           <Typography variant="caption" color="text.secondary">
             Current:{' '}
-            <code style={{ color: '#E2E8F0' }}>
+            <Box component="code" sx={{ color: 'text.primary', fontWeight: 600 }}>
               {(editingShortcut && shortcuts[editingShortcut.id]) || 'Unassigned'}
-            </code>
+            </Box>
           </Typography>
         </Box>
         <Box sx={{ display: 'flex', justifyContent: 'space-between', gap: 1 }}>
