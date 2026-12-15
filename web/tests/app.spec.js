@@ -169,7 +169,7 @@ test('task outcome is shown and notification preference reaches backend', async 
   });
   await page.getByRole('button', { name: 'Settings' }).click();
   await page.getByRole('checkbox', { name: 'Notify when task finishes' }).uncheck();
-  await page.getByRole('button', { name: 'Done' }).click();
+  await page.getByRole('button', { name: 'Back to workspace' }).click();
   await page.getByRole('button', { name: 'Launch Module' }).click();
   await expect(page.getByRole('alert')).toContainText('Task completed.');
   expect(await page.evaluate(() => window.lastRun[1].notify_on_finish)).toBe(false);
@@ -205,14 +205,14 @@ test('sidebar collapses, switches modules, and opens settings without losing pre
   const originalWidth = await sidebar.evaluate(element => element.clientWidth);
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   await page.getByRole('checkbox', { name: 'Notify when task finishes' }).uncheck();
-  await page.getByRole('button', { name: 'Done' }).click();
+  await page.getByRole('button', { name: 'Back to workspace' }).click();
   await page.getByRole('button', { name: 'Collapse sidebar' }).click();
   await expect.poll(() => sidebar.evaluate(element => element.clientWidth)).toBe(72);
   await expect(page.getByRole('separator', { name: 'Resize sidebar' })).toHaveCount(0);
   await page.getByRole('button', { name: 'Direct Track Merge (No Sync)', exact: true }).click();
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   await expect(page.getByRole('checkbox', { name: 'Notify when task finishes' })).not.toBeChecked();
-  await page.getByRole('button', { name: 'Done' }).click();
+  await page.getByRole('button', { name: 'Back to workspace' }).click();
   await expect.poll(() => sidebar.evaluate(element => element.clientWidth)).toBe(72);
   await page.getByRole('button', { name: 'Expand sidebar', exact: true }).click();
   await expect.poll(() => sidebar.evaluate(element => element.clientWidth)).toBe(originalWidth);
@@ -341,44 +341,48 @@ test('long track lists keep IDs and actions usable in a 1000 by 750 window', asy
   expect(await page.evaluate(() => window.inputResponse)).toEqual(['input-1', '8']);
 });
 
-test('global settings remain enabled and configurable across all modules, and Active Profile Configure opens General tab', async ({ page }) => {
+test('global settings remain enabled and configurable across all modules, and Active Profile Configure opens Audio & Subtitles category', async ({ page }) => {
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
-  const autoAudio = page.getByRole('checkbox', { name: /Auto-sync Audio/ });
-  const autoSubs = page.getByRole('checkbox', { name: /Auto-sync Subs/ });
-  const maxOffset = page.getByRole('checkbox', { name: /Enable Max Offset limit/ });
-  const notify = page.getByRole('checkbox', { name: 'Notify when task finishes' });
-  const opusSelect = page.getByRole('combobox', { name: /Opus Audio Encoding/i });
+  const settingsView = page.getByTestId('settings-view');
+  const notify = settingsView.getByRole('checkbox', { name: 'Notify when task finishes' });
+  await expect(notify).toBeEnabled();
+
+  await settingsView.getByRole('tab', { name: 'Audio & Subtitles' }).click();
+  const autoAudio = settingsView.getByRole('checkbox', { name: /Auto-sync Audio/ });
+  const autoSubs = settingsView.getByRole('checkbox', { name: /Auto-sync Subs/ });
+  const maxOffset = settingsView.getByRole('checkbox', { name: /Enable Max Offset limit/ });
+  const opusSelect = settingsView.getByRole('combobox', { name: /Opus Audio Encoding/i });
 
   // In Remove & Filter Tracks: all global settings are enabled
   await expect(autoAudio).toBeEnabled();
   await expect(autoSubs).toBeEnabled();
   await expect(maxOffset).toBeEnabled();
-  await expect(notify).toBeEnabled();
   await expect(opusSelect).toBeEnabled();
 
   // Switch to Keyboard Shortcuts tab in Settings, then close
-  const settingsModal = page.getByRole('dialog', { name: 'Settings' });
-  await settingsModal.getByRole('tab', { name: /Keyboard Shortcuts/i }).click();
-  await expect(settingsModal.getByTestId('shortcuts-page')).toBeVisible();
-  await page.getByRole('button', { name: 'Done' }).click();
-  await expect(settingsModal).not.toBeVisible();
+  await settingsView.getByRole('tab', { name: /Keyboard Shortcuts/i }).click();
+  await expect(settingsView.getByTestId('shortcuts-page')).toBeVisible();
+  await settingsView.getByRole('button', { name: 'Back to workspace' }).click();
+  await expect(settingsView).toHaveCount(0);
 
-  // Click Configure on Active Profile -> MUST open on General tab (not shortcuts tab)
+  // Click Configure on Active Profile -> MUST open directly on Audio & Subtitles category
   await page.setViewportSize({ width: 1400, height: 850 });
   await page.getByRole('button', { name: 'Configure active profile' }).click();
-  await expect(settingsModal).toBeVisible();
-  await expect(settingsModal.getByRole('combobox', { name: /Opus Audio Encoding/i })).toBeVisible();
+  await expect(settingsView).toBeVisible();
+  await expect(settingsView.getByRole('tab', { name: 'Audio & Subtitles' })).toHaveAttribute('aria-selected', 'true');
+  await expect(settingsView.getByRole('combobox', { name: /Opus Audio Encoding/i })).toBeVisible();
 
   // In Direct Track Merge (No Sync): all global settings are still enabled
-  await page.getByRole('button', { name: 'Done' }).click();
+  await settingsView.getByRole('button', { name: 'Back to workspace' }).click();
   await page.getByRole('button', { name: 'Direct Track Merge (No Sync)', exact: true }).click();
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await expect(notify).toBeEnabled();
+  await settingsView.getByRole('tab', { name: 'Audio & Subtitles' }).click();
   await expect(autoAudio).toBeEnabled();
   await expect(autoSubs).toBeEnabled();
   await expect(maxOffset).toBeEnabled();
-  await expect(notify).toBeEnabled();
   await expect(opusSelect).toBeEnabled();
-  await page.getByRole('button', { name: 'Done' }).click();
+  await settingsView.getByRole('button', { name: 'Back to workspace' }).click();
 });
 
 test('tauri v2 invoke bridge dispatches module execution and file pickers natively', async ({ page }) => {
@@ -698,24 +702,25 @@ test('Settings window supports Opus audio encoding mode and default output direc
   // Verify default helper text on main screen when output folder is blank
   await expect(page.getByText('If not selected, output folder remains the source folder')).toBeVisible();
 
-  // Open Settings window
+  // Open Settings view
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
-  const settingsModal = page.getByRole('dialog', { name: 'Settings' });
-  await expect(settingsModal).toBeVisible();
+  const settingsView = page.getByTestId('settings-view');
+  await expect(settingsView).toBeVisible();
 
-  // Verify Opus audio conversion select is visible with its options
-  const opusSelect = settingsModal.getByRole('combobox', { name: /Opus Audio Encoding/i });
+  // Set default output folder in General
+  const defaultOutInput = settingsView.getByRole('textbox', { name: 'Default Output Folder' });
+  await defaultOutInput.fill('/media/my_renders');
+
+  // Verify Opus audio conversion select in Audio & Subtitles
+  await settingsView.getByRole('tab', { name: 'Audio & Subtitles' }).click();
+  const opusSelect = settingsView.getByRole('combobox', { name: /Opus Audio Encoding/i });
   await expect(opusSelect).toBeVisible();
   await opusSelect.click();
   await page.getByRole('option', { name: /Always convert/i }).click();
 
-  // Set default output folder
-  const defaultOutInput = settingsModal.getByRole('textbox', { name: 'Default Output Folder' });
-  await defaultOutInput.fill('/media/my_renders');
-
-  // Close Settings dialog
-  await page.getByRole('button', { name: 'Done' }).click();
-  await expect(settingsModal).not.toBeVisible();
+  // Close Settings view
+  await settingsView.getByRole('button', { name: 'Back to workspace' }).click();
+  await expect(settingsView).toHaveCount(0);
 
   // Verify main screen output helperText reflects the configured default output folder
   await expect(page.getByText('Default: /media/my_renders')).toBeVisible();
@@ -723,31 +728,31 @@ test('Settings window supports Opus audio encoding mode and default output direc
   // Reopen settings and clear default output folder
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   await page.getByRole('button', { name: 'Clear default output folder' }).click();
-  await page.getByRole('button', { name: 'Done' }).click();
+  await page.getByRole('button', { name: 'Back to workspace' }).click();
 
   // Verify helperText reverts back to source folder indication
   await expect(page.getByText('If not selected, output folder remains the source folder')).toBeVisible();
 });
 
 test('v3.2 QoL: Settings Keyboard Shortcuts tab and global shortcuts work', async ({ page }) => {
-  // Ctrl+, opens Settings modal
+  // Ctrl+, opens Settings view
   await page.keyboard.press('Control+,');
-  const settingsModal = page.getByRole('dialog', { name: 'Settings' });
-  await expect(settingsModal).toBeVisible();
+  const settingsView = page.getByTestId('settings-view');
+  await expect(settingsView).toBeVisible();
 
   // Switch to Keyboard Shortcuts tab
-  await settingsModal.getByRole('tab', { name: /Keyboard Shortcuts/i }).click();
-  const shortcutsPage = settingsModal.getByTestId('shortcuts-page');
+  await settingsView.getByRole('tab', { name: /Keyboard Shortcuts/i }).click();
+  const shortcutsPage = settingsView.getByTestId('shortcuts-page');
   await expect(shortcutsPage).toBeVisible();
   await expect(shortcutsPage).toContainText('Launch Active Module');
   await expect(shortcutsPage).toContainText('Repeat Last Run');
   await expect(shortcutsPage).toContainText('Toggle Developer Terminal');
 
-  // Switch back to General tab and close
-  await settingsModal.getByRole('tab', { name: /General/i }).click();
-  await expect(settingsModal.getByRole('combobox', { name: /Opus Audio Encoding/i })).toBeVisible();
-  await page.getByRole('button', { name: 'Done' }).click();
-  await expect(settingsModal).not.toBeVisible();
+  // Switch to Audio & Subtitles tab and close
+  await settingsView.getByRole('tab', { name: /Audio & Subtitles/i }).click();
+  await expect(settingsView.getByRole('combobox', { name: /Opus Audio Encoding/i })).toBeVisible();
+  await settingsView.getByRole('button', { name: 'Back to workspace' }).click();
+  await expect(settingsView).toHaveCount(0);
 
   // Ctrl+2 switches to module 2 (Set Default & Forced Flags)
   await page.keyboard.press('Control+2');
@@ -928,11 +933,11 @@ test('v3.2 QoL: Shortcut remapping, conflict resolution dialog, edited pencil in
 
   // Open Settings -> Keyboard Shortcuts
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
-  const settingsModal = page.getByRole('dialog', { name: 'Settings' });
-  await settingsModal.getByRole('tab', { name: /Keyboard Shortcuts/i }).click();
+  const settingsView = page.getByTestId('settings-view');
+  await settingsView.getByRole('tab', { name: /Keyboard Shortcuts/i }).click();
 
   // 1. Click "Open / Close Settings" row to open Change Shortcut capture dialog
-  const openSettingsRow = settingsModal.getByTestId('shortcut-row-open_settings');
+  const openSettingsRow = settingsView.getByTestId('shortcut-row-open_settings');
   await openSettingsRow.click();
   const captureDialog = page.getByTestId('shortcut-capture-dialog');
   await expect(captureDialog).toBeVisible();
@@ -942,12 +947,12 @@ test('v3.2 QoL: Shortcut remapping, conflict resolution dialog, edited pencil in
   await expect(captureDialog).not.toBeVisible();
 
   // Verify edited indicator (pencil badge) and per-row reset button appear
-  await expect(settingsModal.getByTestId('shortcut-modified-open_settings')).toBeVisible();
-  await expect(settingsModal.getByTestId('reset-shortcut-open_settings')).toBeVisible();
+  await expect(settingsView.getByTestId('shortcut-modified-open_settings')).toBeVisible();
+  await expect(settingsView.getByTestId('reset-shortcut-open_settings')).toBeVisible();
   await expect(openSettingsRow).toContainText('K');
 
   // 2. Click "Toggle Developer Terminal" and press Ctrl+K (already mapped to Open / Close Settings)
-  const toggleTerminalRow = settingsModal.getByTestId('shortcut-row-toggle_terminal');
+  const toggleTerminalRow = settingsView.getByTestId('shortcut-row-toggle_terminal');
   await toggleTerminalRow.click();
   await expect(captureDialog).toBeVisible();
   await page.keyboard.press('Control+k');
@@ -971,51 +976,52 @@ test('v3.2 QoL: Shortcut remapping, conflict resolution dialog, edited pencil in
 
   // Toggle Developer Terminal now has Ctrl+K (modified), and Open / Close Settings is Unassigned (modified)
   await expect(toggleTerminalRow).toContainText('K');
-  await expect(settingsModal.getByTestId('shortcut-modified-toggle_terminal')).toBeVisible();
+  await expect(settingsView.getByTestId('shortcut-modified-toggle_terminal')).toBeVisible();
   await expect(openSettingsRow).toContainText('Unassigned');
 
   // 4. Test single shortcut reset on Toggle Developer Terminal
-  await settingsModal.getByTestId('reset-shortcut-toggle_terminal').click();
-  await expect(settingsModal.getByTestId('shortcut-modified-toggle_terminal')).not.toBeVisible();
+  await settingsView.getByTestId('reset-shortcut-toggle_terminal').click();
+  await expect(settingsView.getByTestId('shortcut-modified-toggle_terminal')).not.toBeVisible();
   await expect(toggleTerminalRow).toContainText('L');
 
   // 5. Test Reset All shortcuts button
-  await settingsModal.getByRole('button', { name: 'Reset all shortcuts' }).click();
-  await expect(settingsModal.getByTestId('shortcut-modified-open_settings')).not.toBeVisible();
+  await settingsView.getByRole('button', { name: 'Reset all shortcuts' }).click();
+  await expect(settingsView.getByTestId('shortcut-modified-open_settings')).not.toBeVisible();
   await expect(openSettingsRow).toContainText(',');
 
-  await settingsModal.getByRole('button', { name: 'Done' }).click();
+  await settingsView.getByRole('button', { name: 'Back to workspace' }).click();
 });
 
 test('Opus bitrate, downmix settings, and Mac shortcut formatting', async ({ page }) => {
   await page.goto('/');
 
-  // 1. Open Settings modal and verify Opus controls
+  // 1. Open Settings and verify Opus controls under Audio & Subtitles
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
-  const settingsModal = page.getByRole('dialog', { name: 'Settings' });
-  await expect(settingsModal).toBeVisible();
+  const settingsView = page.getByTestId('settings-view');
+  await expect(settingsView).toBeVisible();
+  await settingsView.getByRole('tab', { name: 'Audio & Subtitles' }).click();
 
   // Opus encoding dropdown
-  const opusSelect = settingsModal.getByRole('combobox', { name: /Opus Audio Encoding/i });
+  const opusSelect = settingsView.getByRole('combobox', { name: /Opus Audio Encoding/i });
   await expect(opusSelect).toBeVisible();
   await opusSelect.click();
   await page.getByRole('option', { name: /Always convert to Opus/i }).click();
 
   // Opus bitrate input
-  const bitrateInput = settingsModal.getByRole('spinbutton', { name: /Opus Bitrate/i });
+  const bitrateInput = settingsView.getByRole('spinbutton', { name: /Opus Bitrate/i });
   await expect(bitrateInput).toBeVisible();
   await bitrateInput.fill('256');
 
   // Opus downmix checkbox
-  const downmixCheckbox = settingsModal.getByRole('checkbox', { name: /Downmix to stereo/i });
+  const downmixCheckbox = settingsView.getByRole('checkbox', { name: /Downmix to stereo/i });
   await expect(downmixCheckbox).toBeVisible();
   await expect(downmixCheckbox).toBeChecked();
   await downmixCheckbox.uncheck();
   await expect(downmixCheckbox).not.toBeChecked();
 
-  // Close Settings modal
-  await settingsModal.getByRole('button', { name: 'Done' }).click();
-  await expect(settingsModal).not.toBeVisible();
+  // Close Settings view
+  await settingsView.getByRole('button', { name: 'Back to workspace' }).click();
+  await expect(settingsView).toHaveCount(0);
 
   // 2. Verify footer chip reflects updated bitrate and downmix mode
   const footerOpusChip = page.getByText(/Opus: Always \(256k multi\)/i);
@@ -1130,10 +1136,10 @@ test('v3.3 Polish & Dual-Theme: Inline pre-flight validation and Dark/Light/Syst
   await expect(appRoot).toHaveAttribute('data-theme-mode', 'dark');
 
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
-  const settingsModal = page.getByRole('dialog', { name: 'Settings' });
-  await expect(settingsModal).toBeVisible();
+  const settingsView = page.getByTestId('settings-view');
+  await expect(settingsView).toBeVisible();
 
-  await settingsModal.getByTestId('theme-mode-light').click();
+  await settingsView.getByTestId('theme-mode-light').click();
   await expect(appRoot).toHaveAttribute('data-theme-mode', 'light');
 
   // Verify Anodized Slate Light background color (#F1F3F7 -> rgb(241, 243, 247))
@@ -1141,9 +1147,9 @@ test('v3.3 Polish & Dual-Theme: Inline pre-flight validation and Dark/Light/Syst
   expect(rootBg).toBe('rgb(241, 243, 247)');
 
   // Switch back to Dark mode
-  await settingsModal.getByTestId('theme-mode-dark').click();
+  await settingsView.getByTestId('theme-mode-dark').click();
   await expect(appRoot).toHaveAttribute('data-theme-mode', 'dark');
-  await settingsModal.getByRole('button', { name: 'Done' }).click();
+  await settingsView.getByRole('button', { name: 'Back to workspace' }).click();
 });
 
 test('v3.3 mpv Sync Preview Dialog: Preview in mpv, audio/subtitle micro-nudge, and Confirm & Mux', async ({ page }) => {
@@ -1223,35 +1229,36 @@ test('v3.3 mpv Sync Preview Dialog: Preview in mpv, audio/subtitle micro-nudge, 
 test('OpenSubtitles API key and token settings configuration and persistence', async ({ page }) => {
   await page.goto('/');
 
-  // 1. Open Settings modal
+  // 1. Open Settings -> Integrations
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
-  const settingsModal = page.getByRole('dialog', { name: 'Settings' });
-  await expect(settingsModal).toBeVisible();
+  const settingsView = page.getByTestId('settings-view');
+  await expect(settingsView).toBeVisible();
+  await settingsView.getByRole('tab', { name: 'Integrations' }).click();
 
   // 2. Locate OpenSubtitles settings card
-  const osCard = settingsModal.getByTestId('opensubtitles-settings-card');
+  const osCard = settingsView.getByTestId('opensubtitles-settings-card');
   await expect(osCard).toBeVisible();
   await expect(osCard).toContainText('OpenSubtitles.com API Integration');
 
   // 3. Fill API Key
-  const apiKeyInput = settingsModal.getByTestId('opensubtitles-api-key-input').locator('input');
+  const apiKeyInput = settingsView.getByTestId('opensubtitles-api-key-input').locator('input');
   await expect(apiKeyInput).toBeVisible();
   await expect(apiKeyInput).toHaveAttribute('type', 'password');
   await apiKeyInput.fill('my-secret-test-key-12345');
 
   // 4. Toggle visibility
-  const toggleVisibilityBtn = settingsModal.getByLabel('Show API key');
+  const toggleVisibilityBtn = settingsView.getByLabel('Show API key');
   await toggleVisibilityBtn.click();
   await expect(apiKeyInput).toHaveAttribute('type', 'text');
 
   // 5. Check clear button appears and works
-  const clearKeyBtn = settingsModal.getByLabel('Clear API key');
+  const clearKeyBtn = settingsView.getByLabel('Clear API key');
   await expect(clearKeyBtn).toBeVisible();
 
-  // Re-fill and close modal
+  // Re-fill and close Settings view
   await apiKeyInput.fill('persisted-api-key-abc');
-  await settingsModal.getByRole('button', { name: 'Done' }).click();
-  await expect(settingsModal).not.toBeVisible();
+  await settingsView.getByRole('button', { name: 'Back to workspace' }).click();
+  await expect(settingsView).toHaveCount(0);
 
   // 6. Verify stored in localStorage
   const savedSettings = await page.evaluate(() =>
@@ -1286,34 +1293,26 @@ test('terminal drawer is immediately visible without scrolling on non-maximized 
   await expect(searchInput).toBeVisible();
 });
 
-test('settings sections and shortcuts categories can be expanded and collapsed', async ({ page }) => {
+test('redesigned settings categories render without accordions while shortcuts categories remain collapsible', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
-  const settingsModal = page.getByRole('dialog', { name: 'Settings' });
-  await expect(settingsModal).toBeVisible();
+  const settingsView = page.getByTestId('settings-view');
+  await expect(settingsView).toBeVisible();
 
-  // Initially sections are expanded
-  const collapseAllBtn = page.getByRole('button', { name: 'Collapse All' });
-  await expect(collapseAllBtn).toBeVisible();
-
-  // Test Collapse All
-  await collapseAllBtn.click();
-  const expandAllBtn = page.getByRole('button', { name: 'Expand All' });
-  await expect(expandAllBtn).toBeVisible();
-
-  // Click on "Audio & Transcoding" to expand just this section
-  await page.getByRole('button', { name: /Audio & Transcoding/i }).click();
-  const opusSelect = page.getByRole('combobox');
-  await expect(opusSelect).toBeVisible();
+  // Redesigned categories have zero Collapse All / Expand All buttons
+  for (const tabName of ['General', 'Audio & Subtitles', 'Integrations', 'System & Updates']) {
+    await settingsView.getByRole('tab', { name: tabName }).click();
+    await expect(settingsView.getByRole('button', { name: /Collapse All|Expand All/i })).toHaveCount(0);
+  }
 
   // Switch to Keyboard Shortcuts tab
-  await page.getByRole('tab', { name: 'Keyboard Shortcuts' }).click();
-  const shortcutsCollapseAll = page.getByRole('button', { name: 'Collapse All' });
+  await settingsView.getByRole('tab', { name: 'Keyboard Shortcuts' }).click();
+  const shortcutsCollapseAll = settingsView.getByRole('button', { name: 'Collapse All' });
   await expect(shortcutsCollapseAll).toBeVisible();
 
   // Collapse all shortcut groups
   await shortcutsCollapseAll.click();
-  const shortcutsExpandAll = page.getByRole('button', { name: 'Expand All' });
+  const shortcutsExpandAll = settingsView.getByRole('button', { name: 'Expand All' });
   await expect(shortcutsExpandAll).toBeVisible();
 });
 
@@ -1362,6 +1361,49 @@ test('CLI export switches shell quoting while preserving JSON values', async ({ 
     String.raw`syncforge-cli run stream_manager -v 'C:\Media Files\director'"'"'s $HOME\' -y`,
   );
   await expect(page.getByTestId('cli-json-preview')).toContainText(JSON.stringify(video));
+});
+
+test('full-screen Settings renders inside main workspace, highlights sidebar, and preserves state on exit', async ({ page }) => {
+  await page.goto('/');
+  const videoInput = page.getByRole('textbox', { name: 'Video File or Folder', exact: true });
+  await videoInput.fill('/media/show/episode01.mkv');
+
+  const sidebar = page.getByRole('complementary', { name: 'Modules and settings' });
+  const settingsBtn = sidebar.getByRole('button', { name: 'Settings', exact: true });
+  await settingsBtn.click();
+
+  // Renders full-pane view (not a modal dialog)
+  await expect(page.getByRole('dialog', { name: 'Settings' })).toHaveCount(0);
+  const settingsView = page.getByTestId('settings-view');
+  await expect(settingsView).toBeVisible();
+  await expect(sidebar).toBeVisible();
+  await expect(settingsBtn).toHaveAttribute('aria-current', 'page');
+
+  // Five navigable categories, no Collapse All / Expand All toolbar in General
+  const categoryNav = settingsView.getByRole('tablist', { name: 'Settings categories' });
+  for (const label of ['General', 'Audio & Subtitles', 'Integrations', 'Keyboard Shortcuts', 'System & Updates']) {
+    await expect(categoryNav.getByRole('tab', { name: label })).toBeVisible();
+  }
+  await expect(settingsView.getByRole('button', { name: /Collapse All|Expand All/i })).toHaveCount(0);
+
+  // Back button returns to workspace with entered path preserved
+  await settingsView.getByRole('button', { name: /Back/i }).click();
+  await expect(settingsView).toHaveCount(0);
+  await expect(videoInput).toHaveValue('/media/show/episode01.mkv');
+
+  // Esc closes Settings and returns to workspace
+  await settingsBtn.click();
+  await expect(settingsView).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(settingsView).toHaveCount(0);
+  await expect(videoInput).toHaveValue('/media/show/episode01.mkv');
+
+  // Clicking a module in sidebar returns directly to that module workspace
+  await settingsBtn.click();
+  await expect(settingsView).toBeVisible();
+  await sidebar.getByRole('button', { name: 'Direct Track Merge (No Sync)', exact: true }).click();
+  await expect(settingsView).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'Direct Track Merge (No Sync)' })).toBeVisible();
 });
 
 

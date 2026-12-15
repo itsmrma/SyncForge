@@ -15,7 +15,6 @@ import ChevronLeft from '@mui/icons-material/ChevronLeft';
 import Replay from '@mui/icons-material/Replay';
 import Settings from '@mui/icons-material/Settings';
 import modules from '../modules';
-import SettingsDialog from './SettingsDialog';
 import { DEFAULT_SHORTCUTS, formatCompactShortcut, formatShortcutDisplay } from '../shortcuts';
 
 function SyncForgeLogo({ size = 32 }) {
@@ -47,15 +46,10 @@ function Sidebar({
   running,
   hasRun,
   onRepeat,
-  settings,
-  onSettingsChange,
   settingsOpen: controlledSettingsOpen,
   onSettingsOpenChange,
-  settingsTab = 'general',
   onSettingsTabChange,
   shortcuts = DEFAULT_SHORTCUTS,
-  onShortcutsChange,
-  updater,
 }) {
   const [collapsed, setCollapsed] = useState(false);
   const [width, setWidth] = useState(320);
@@ -220,7 +214,7 @@ function Sidebar({
 
         <List sx={{ flex: 1, overflowY: 'auto', px: 1.5, pt: 1.5 }}>
           {modules.map((module, index) => {
-            const active = selectedMod.id === module.id;
+            const active = !settingsOpen && selectedMod.id === module.id;
             const modCombo = shortcuts?.[`module_${index + 1}`] ?? DEFAULT_SHORTCUTS[`module_${index + 1}`];
             const compactHint = formatCompactShortcut(modCombo);
             return (
@@ -407,6 +401,7 @@ function Sidebar({
             >
               <IconButton
                 aria-label="Settings"
+                aria-current={settingsOpen ? 'page' : undefined}
                 onClick={(e) => {
                   e.currentTarget?.blur();
                   onSettingsTabChange?.('general');
@@ -415,7 +410,8 @@ function Sidebar({
                 sx={{
                   display: 'flex',
                   mx: 'auto',
-                  color: 'text.secondary',
+                  color: settingsOpen ? 'primary.main' : 'text.secondary',
+                  bgcolor: settingsOpen ? 'rgba(99, 102, 241, 0.14)' : 'transparent',
                   '&:hover': { color: 'primary.main' },
                 }}
               >
@@ -425,6 +421,7 @@ function Sidebar({
           ) : (
             <Button
               aria-label="Settings"
+              aria-current={settingsOpen ? 'page' : undefined}
               variant="outlined"
               onClick={(e) => {
                 e.currentTarget?.blur();
@@ -433,7 +430,7 @@ function Sidebar({
               }}
               fullWidth
               startIcon={<Settings fontSize="small" sx={{ flexShrink: 0 }} />}
-              sx={{
+              sx={(theme) => ({
                 borderRadius: 1.75,
                 fontWeight: 600,
                 minWidth: 0,
@@ -441,8 +438,17 @@ function Sidebar({
                 justifyContent: 'space-between',
                 px: 1.75,
                 py: 0.9,
-                color: 'text.secondary',
-                borderColor: 'divider',
+                color: settingsOpen ? 'text.primary' : 'text.secondary',
+                bgcolor: settingsOpen
+                  ? theme.palette.mode === 'light'
+                    ? '#FFFFFF'
+                    : 'rgba(148, 163, 184, 0.08)'
+                  : 'transparent',
+                borderColor: settingsOpen
+                  ? theme.palette.mode === 'light'
+                    ? 'rgba(15, 23, 42, 0.16)'
+                    : 'rgba(129, 140, 248, 0.4)'
+                  : 'divider',
                 overflow: 'hidden',
                 whiteSpace: 'nowrap',
                 '&:hover': {
@@ -450,7 +456,7 @@ function Sidebar({
                   color: 'primary.main',
                   bgcolor: 'rgba(99, 102, 241, 0.08)',
                 },
-              }}
+              })}
             >
               <Box
                 component="span"
@@ -490,19 +496,6 @@ function Sidebar({
               </Box>
             </Button>
           )}
-
-          <SettingsDialog
-            updater={updater}
-            running={running}
-            open={settingsOpen}
-            onClose={() => setSettingsOpen(false)}
-            selectedMod={selectedMod}
-            settings={settings}
-            onChange={onSettingsChange}
-            shortcuts={shortcuts}
-            onShortcutsChange={onShortcutsChange}
-            initialTab={settingsTab}
-          />
         </Box>
       </Box>
       {!collapsed && (
