@@ -303,14 +303,14 @@ function Sidebar({
                             alignItems: 'center',
                             '&.Mui-selected': {
                               bgcolor: (theme) => theme.palette.mode === 'light'
-                                ? '#FFFFFF'
+                                ? '#FAFAFC'
                                 : 'rgba(148, 163, 184, 0.08)',
                               boxShadow: (theme) => theme.palette.mode === 'light'
                                 ? '0 1px 2px rgba(15, 23, 42, 0.05)'
                                 : 'inset 0 1px 0 rgba(255, 255, 255, 0.06)',
                               '&:hover': {
                                 bgcolor: (theme) => theme.palette.mode === 'light'
-                                  ? '#FFFFFF'
+                                  ? '#FAFAFC'
                                   : 'rgba(148, 163, 184, 0.11)',
                               },
                             },
@@ -479,7 +479,7 @@ function Sidebar({
                 color: settingsOpen ? 'text.primary' : 'text.secondary',
                 bgcolor: settingsOpen
                   ? theme.palette.mode === 'light'
-                    ? '#FFFFFF'
+                    ? '#FAFAFC'
                     : 'rgba(148, 163, 184, 0.08)'
                   : 'transparent',
                 borderColor: settingsOpen

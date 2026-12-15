@@ -27,7 +27,7 @@ removes decorative gradients, glows, and glass effects, replaces uppercase label
 - **Direct Track Merge (No Sync):** combine selected tracks from two videos or batches of videos (direct lossless remux without sync).
 - **Self-Sync Audio & Subtitles (In-Place):** synchronize audio delay, subtitle tracks, or both within an existing standalone video file against reference dialogue/speech in-place, without requiring external video files or secondary muxing.
 - **Headless CLI & Script Automation (`syncforge-cli`):** lightweight standalone CLI tool (compiled without WebView/GUI dependencies) supporting all 7 modules via CLI flags or `.json` workflow scripts, plus a built-in **CLI Command** generator in the GUI.
-- **Live Tool Detection (Portable Mode):** real-time indicators in Settings (**Settings → Portable Mode & External Tools**) showing whether external CLI tools (`mkvmerge`, `mkvextract`, `mkvpropedit`, `ffmpeg`, `ffsubsync`, `mpv`) are found in `PATH` or the local app directory, with green/red status badges and detected path tooltips.
+- **Live Tool Detection (Portable Mode):** real-time indicators in Settings (**Settings → System & Updates**) showing whether external CLI tools (`mkvmerge`, `mkvextract`, `mkvpropedit`, `ffmpeg`, `ffsubsync`, `mpv`) are found in `PATH` or the local app directory, with green/red status badges and detected path tooltips.
 - **Online Subtitle Search (OpenSubtitles):** find, download, hash-match, and auto-align subtitles directly from `syncforge-cli opensubtitles` by title, IMDb/TMDb ID, episode, or exact 64-bit video `moviehash`, sharing credentials with GUI Settings.
 
 Track dialogs show MKVToolNix IDs, language, codec, names, and flags. The sidebar
@@ -56,7 +56,7 @@ installing. On macOS (Apple Silicon), extract **`SyncForge-macOS-AppleSilicon-<v
 with `chmod +x` and keep it in a writable folder. Native **`.deb`** and **`.rpm`** packages are also
 available for manual updates. Standalone **`syncforge-cli`** archives/executables are published for every platform.
 
-In all supported editions, **Settings → General → Application updates**
+In all supported editions, **Settings → System & Updates**
 controls automatic downloads, checks for updates manually, and shows progress and release
 notes. Updates are checked at startup and every four hours. Once a signed update is
 downloaded, choose **Restart to install** after media processing finishes. Settings and

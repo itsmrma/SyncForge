@@ -26,6 +26,60 @@ import {
   splitShortcutKeys,
 } from '../../shortcuts';
 
+const getShortcutDialogSlotProps = ({ borderColor, backdropAlpha }) => ({
+  paper: {
+    sx: (theme) => ({
+      bgcolor: theme.palette.mode === 'light' ? '#FAFAFC' : '#111827',
+      backgroundImage: 'none',
+      border: `1px solid ${borderColor}`,
+      borderRadius: 2.5,
+      boxShadow:
+        theme.palette.mode === 'light'
+          ? '0 24px 48px rgba(15, 23, 42, 0.16)'
+          : '0 24px 48px rgba(0, 0, 0, 0.65)',
+      p: 2.5,
+      display: 'flex',
+      flexDirection: 'column',
+      gap: 2,
+    }),
+  },
+  backdrop: {
+    sx: {
+      bgcolor: `rgba(0, 0, 0, ${backdropAlpha})`,
+      backdropFilter: 'blur(6px)',
+    },
+  },
+});
+
+const applyShortcutOrConflict = ({
+  shortcuts,
+  targetItem,
+  nextCombo,
+  onShortcutsChange,
+  setConflictState,
+}) => {
+  const conflictingItem = ALL_SHORTCUT_ITEMS.find(
+    (item) =>
+      item.id !== targetItem.id &&
+      (shortcuts[item.id] || '').toLowerCase() === nextCombo.toLowerCase()
+  );
+  if (conflictingItem) {
+    setConflictState({
+      targetId: targetItem.id,
+      targetLabel: targetItem.label,
+      conflictingId: conflictingItem.id,
+      conflictingLabel: conflictingItem.label,
+      combo: nextCombo,
+    });
+    return false;
+  }
+  onShortcutsChange?.({
+    ...shortcuts,
+    [targetItem.id]: nextCombo,
+  });
+  return true;
+};
+
 export default function ShortcutsCategoryPanel({
   shortcuts = DEFAULT_SHORTCUTS,
   onShortcutsChange,
@@ -63,25 +117,15 @@ export default function ShortcutsCategoryPanel({
       e.preventDefault();
       e.stopPropagation();
 
-      const conflictingItem = ALL_SHORTCUT_ITEMS.find(
-        (item) =>
-          item.id !== editingShortcut.id &&
-          (shortcuts[item.id] || '').toLowerCase() === combo.toLowerCase()
-      );
-
-      if (conflictingItem) {
-        setConflictState({
-          targetId: editingShortcut.id,
-          targetLabel: editingShortcut.label,
-          conflictingId: conflictingItem.id,
-          conflictingLabel: conflictingItem.label,
-          combo,
-        });
-      } else {
-        onShortcutsChange?.({
-          ...shortcuts,
-          [editingShortcut.id]: combo,
-        });
+      if (
+        applyShortcutOrConflict({
+          shortcuts,
+          targetItem: editingShortcut,
+          nextCombo: combo,
+          onShortcutsChange,
+          setConflictState,
+        })
+      ) {
         setEditingShortcut(null);
       }
     };
@@ -90,26 +134,13 @@ export default function ShortcutsCategoryPanel({
   }, [editingShortcut, conflictState, shortcuts, onShortcutsChange]);
 
   const handleResetSingleShortcut = (item) => {
-    const defaultCombo = DEFAULT_SHORTCUTS[item.id];
-    const conflictingItem = ALL_SHORTCUT_ITEMS.find(
-      (other) =>
-        other.id !== item.id &&
-        (shortcuts[other.id] || '').toLowerCase() === defaultCombo.toLowerCase()
-    );
-    if (conflictingItem) {
-      setConflictState({
-        targetId: item.id,
-        targetLabel: item.label,
-        conflictingId: conflictingItem.id,
-        conflictingLabel: conflictingItem.label,
-        combo: defaultCombo,
-      });
-    } else {
-      updateShortcuts({
-        ...shortcuts,
-        [item.id]: defaultCombo,
-      });
-    }
+    applyShortcutOrConflict({
+      shortcuts,
+      targetItem: item,
+      nextCombo: DEFAULT_SHORTCUTS[item.id],
+      onShortcutsChange,
+      setConflictState,
+    });
   };
 
   const handleResetAllShortcuts = () => {
@@ -156,7 +187,7 @@ export default function ShortcutsCategoryPanel({
             gap: 1.5,
             p: 1.5,
             borderRadius: 2.5,
-            bgcolor: theme.palette.mode === 'light' ? '#FFFFFF' : '#111622',
+            bgcolor: theme.palette.mode === 'light' ? '#FAFAFC' : '#111622',
             border: '1px solid',
             borderColor: 'divider',
           })}
@@ -278,7 +309,7 @@ export default function ShortcutsCategoryPanel({
                   borderRadius: 2,
                   border: '1px solid',
                   borderColor: 'divider',
-                  bgcolor: theme.palette.mode === 'light' ? '#FFFFFF' : '#111622',
+                  bgcolor: theme.palette.mode === 'light' ? '#FAFAFC' : '#111622',
                   overflow: 'hidden',
                 })}
               >
@@ -396,10 +427,6 @@ export default function ShortcutsCategoryPanel({
                                       : 'divider',
                                     borderBottomWidth: '2px',
                                     borderRadius: 1,
-                                    boxShadow:
-                                      theme.palette.mode === 'light'
-                                        ? '0 1px 2px rgba(15, 23, 42, 0.08)'
-                                        : '0 1px 2px rgba(0,0,0,0.4)',
                                   })}
                                 >
                                   {key}
@@ -485,27 +512,10 @@ export default function ShortcutsCategoryPanel({
         data-testid="shortcut-capture-dialog"
         maxWidth="xs"
         fullWidth
-        slotProps={{
-          paper: {
-            sx: (theme) => ({
-              bgcolor: theme.palette.mode === 'light' ? '#FFFFFF' : '#111827',
-              backgroundImage: 'none',
-              border: '1px solid rgba(99, 102, 241, 0.4)',
-              borderRadius: 2.5,
-              boxShadow: '0 24px 48px rgba(0, 0, 0, 0.95)',
-              p: 2.5,
-              display: 'flex',
-              flexDirection: 'column',
-              gap: 2,
-            }),
-          },
-          backdrop: {
-            sx: {
-              bgcolor: 'rgba(0, 0, 0, 0.76)',
-              backdropFilter: 'blur(6px)',
-            },
-          },
-        }}
+        slotProps={getShortcutDialogSlotProps({
+          borderColor: 'rgba(99, 102, 241, 0.4)',
+          backdropAlpha: 0.76,
+        })}
       >
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.25 }}>
           <KeyboardOutlined sx={{ color: '#818CF8' }} />
@@ -584,27 +594,10 @@ export default function ShortcutsCategoryPanel({
         data-testid="shortcut-conflict-dialog"
         maxWidth="xs"
         fullWidth
-        slotProps={{
-          paper: {
-            sx: (theme) => ({
-              bgcolor: theme.palette.mode === 'light' ? '#FFFFFF' : '#111827',
-              backgroundImage: 'none',
-              border: '1px solid rgba(245, 158, 11, 0.45)',
-              borderRadius: 2.5,
-              boxShadow: '0 24px 48px rgba(0, 0, 0, 0.95)',
-              p: 2.5,
-              display: 'flex',
-              flexDirection: 'column',
-              gap: 2,
-            }),
-          },
-          backdrop: {
-            sx: {
-              bgcolor: 'rgba(0, 0, 0, 0.80)',
-              backdropFilter: 'blur(6px)',
-            },
-          },
-        }}
+        slotProps={getShortcutDialogSlotProps({
+          borderColor: 'rgba(245, 158, 11, 0.45)',
+          backdropAlpha: 0.8,
+        })}
       >
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.25 }}>
           <WarningAmberRounded sx={{ color: '#F59E0B' }} />

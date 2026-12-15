@@ -44,6 +44,37 @@ import {
   formatShortcutDisplay,
 } from './shortcuts';
 
+const MODULE_CAPABILITIES = {
+  stream_manager: { opus: true, audioSync: false, subSync: false, settingsTab: 'audio_subtitles' },
+  set_default: { opus: false, audioSync: false, subSync: false, settingsTab: 'general' },
+  sync_subs: { opus: false, audioSync: false, subSync: true, settingsTab: 'audio_subtitles' },
+  sync_subs_mkv: { opus: false, audioSync: false, subSync: true, settingsTab: 'audio_subtitles' },
+  injection: { opus: true, audioSync: true, subSync: true, settingsTab: 'audio_subtitles' },
+  custom_merge: { opus: true, audioSync: false, subSync: false, settingsTab: 'audio_subtitles' },
+  internal_sync: { opus: true, audioSync: true, subSync: true, settingsTab: 'audio_subtitles' },
+  edit_metadata: { opus: false, audioSync: false, subSync: false, settingsTab: 'general' },
+};
+const DEFAULT_MODULE_CAPABILITIES = {
+  opus: false,
+  audioSync: false,
+  subSync: false,
+  settingsTab: 'general',
+};
+
+const getProfileChipSx = (active, light) => ({
+  height: 22,
+  fontSize: '0.70rem',
+  fontFamily: 'monospace',
+  bgcolor: active
+    ? light
+      ? 'rgba(15, 23, 42, 0.10)'
+      : 'rgba(148, 163, 184, 0.16)'
+    : light
+      ? 'rgba(15, 23, 42, 0.06)'
+      : 'rgba(148, 163, 184, 0.08)',
+  color: active ? 'text.primary' : 'text.secondary',
+});
+
 const TOAST_DURATION_MS = 5000;
 
 const DEFAULT_SETTINGS = {
@@ -1455,128 +1486,66 @@ export default function App() {
                           Active Profile
                         </Typography>
                       </Box>
-                      {['stream_manager', 'injection', 'custom_merge', 'internal_sync'].includes(
-                        selectedMod.id
-                      ) && (
-                        <Chip
-                          size="small"
-                          label={`Opus: ${
-                            settings.opus_mode === 'always'
-                              ? `Always (${settings.opus_bitrate || 128}k${settings.opus_downmix === false ? ' multi' : ' 2.0'})`
-                              : settings.opus_mode === 'prompt'
-                                ? `Prompt (${settings.opus_bitrate || 128}k${settings.opus_downmix === false ? ' multi' : ' 2.0'})`
-                                : 'Off'
-                          }`}
-                          sx={{
-                            height: 22,
-                            fontSize: '0.70rem',
-                            fontFamily: 'monospace',
-                            bgcolor:
-                              settings.opus_mode && settings.opus_mode !== 'off'
-                                ? isLight
-                                  ? 'rgba(15, 23, 42, 0.10)'
-                                  : 'rgba(148, 163, 184, 0.16)'
-                                : isLight
-                                  ? 'rgba(15, 23, 42, 0.06)'
-                                  : 'rgba(148, 163, 184, 0.08)',
-                            color:
-                              settings.opus_mode && settings.opus_mode !== 'off'
-                                ? 'text.primary'
-                                : 'text.secondary',
-                          }}
-                        />
-                      )}
-                      {['injection', 'internal_sync'].includes(selectedMod.id) && (
-                        <Chip
-                          size="small"
-                          label={`Audio Sync: ${settings.auto_audio ? 'Auto' : 'Manual'}`}
-                          sx={{
-                            height: 22,
-                            fontSize: '0.70rem',
-                            fontFamily: 'monospace',
-                            bgcolor: settings.auto_audio
-                              ? isLight
-                                ? 'rgba(15, 23, 42, 0.10)'
-                                : 'rgba(148, 163, 184, 0.16)'
-                              : isLight
-                                ? 'rgba(15, 23, 42, 0.06)'
-                                : 'rgba(148, 163, 184, 0.08)',
-                            color: settings.auto_audio ? 'text.primary' : 'text.secondary',
-                          }}
-                        />
-                      )}
-                      {['injection', 'sync_subs', 'sync_subs_mkv', 'internal_sync'].includes(
-                        selectedMod.id
-                      ) && (
-                        <>
-                          <Chip
-                            size="small"
-                            label={`Sub Sync: ${settings.auto_subs ? 'Auto' : 'Off'}`}
-                            sx={{
-                              height: 22,
-                              fontSize: '0.70rem',
-                              fontFamily: 'monospace',
-                              bgcolor: settings.auto_subs
-                                ? isLight
-                                  ? 'rgba(15, 23, 42, 0.10)'
-                                  : 'rgba(148, 163, 184, 0.16)'
-                                : isLight
-                                  ? 'rgba(15, 23, 42, 0.06)'
-                                  : 'rgba(148, 163, 184, 0.08)',
-                              color: settings.auto_subs ? 'text.primary' : 'text.secondary',
-                            }}
-                          />
-                          <Chip
-                            size="small"
-                            label={
-                              settings.enable_max_offset
-                                ? `Max Offset: ${settings.max_offset}s`
-                                : 'Max Offset: Unlimited'
-                            }
-                            sx={{
-                              height: 22,
-                              fontSize: '0.70rem',
-                              fontFamily: 'monospace',
-                              bgcolor: isLight
-                                ? 'rgba(15, 23, 42, 0.06)'
-                                : 'rgba(148, 163, 184, 0.08)',
-                              color: 'text.secondary',
-                            }}
-                          />
-                          {settings.preview_mpv && (
+                      {(() => {
+                        const modCaps = MODULE_CAPABILITIES[selectedMod.id] || DEFAULT_MODULE_CAPABILITIES;
+                        return (
+                          <>
+                            {modCaps.opus && (
+                              <Chip
+                                size="small"
+                                label={`Opus: ${
+                                  settings.opus_mode === 'always'
+                                    ? `Always (${settings.opus_bitrate || 128}k${settings.opus_downmix === false ? ' multi' : ' 2.0'})`
+                                    : settings.opus_mode === 'prompt'
+                                      ? `Prompt (${settings.opus_bitrate || 128}k${settings.opus_downmix === false ? ' multi' : ' 2.0'})`
+                                      : 'Off'
+                                }`}
+                                sx={getProfileChipSx(
+                                  Boolean(settings.opus_mode && settings.opus_mode !== 'off'),
+                                  isLight
+                                )}
+                              />
+                            )}
+                            {modCaps.audioSync && (
+                              <Chip
+                                size="small"
+                                label={`Audio Sync: ${settings.auto_audio ? 'Auto' : 'Manual'}`}
+                                sx={getProfileChipSx(Boolean(settings.auto_audio), isLight)}
+                              />
+                            )}
+                            {modCaps.subSync && (
+                              <>
+                                <Chip
+                                  size="small"
+                                  label={`Sub Sync: ${settings.auto_subs ? 'Auto' : 'Off'}`}
+                                  sx={getProfileChipSx(Boolean(settings.auto_subs), isLight)}
+                                />
+                                <Chip
+                                  size="small"
+                                  label={
+                                    settings.enable_max_offset
+                                      ? `Max Offset: ${settings.max_offset}s`
+                                      : 'Max Offset: Unlimited'
+                                  }
+                                  sx={getProfileChipSx(false, isLight)}
+                                />
+                                {settings.preview_mpv && (
+                                  <Chip
+                                    size="small"
+                                    label="mpv Preview: On"
+                                    sx={getProfileChipSx(true, isLight)}
+                                  />
+                                )}
+                              </>
+                            )}
                             <Chip
                               size="small"
-                              label="mpv Preview: On"
-                              sx={{
-                                height: 22,
-                                fontSize: '0.70rem',
-                                fontFamily: 'monospace',
-                                bgcolor: isLight
-                                  ? 'rgba(15, 23, 42, 0.10)'
-                                  : 'rgba(148, 163, 184, 0.16)',
-                                color: 'text.primary',
-                              }}
+                              label={`Notifications: ${settings.notify_on_finish ? 'On' : 'Off'}`}
+                              sx={getProfileChipSx(Boolean(settings.notify_on_finish), isLight)}
                             />
-                          )}
-                        </>
-                      )}
-                      <Chip
-                        size="small"
-                        label={`Notifications: ${settings.notify_on_finish ? 'On' : 'Off'}`}
-                        sx={{
-                          height: 22,
-                          fontSize: '0.70rem',
-                          fontFamily: 'monospace',
-                          bgcolor: settings.notify_on_finish
-                            ? isLight
-                              ? 'rgba(15, 23, 42, 0.10)'
-                              : 'rgba(148, 163, 184, 0.16)'
-                            : isLight
-                              ? 'rgba(15, 23, 42, 0.06)'
-                              : 'rgba(148, 163, 184, 0.08)',
-                          color: settings.notify_on_finish ? 'text.primary' : 'text.secondary',
-                        }}
-                      />
+                          </>
+                        );
+                      })()}
                     </Box>
                     <Box
                       sx={{
@@ -1620,16 +1589,9 @@ export default function App() {
                         size="small"
                         aria-label="Configure active profile"
                         onClick={() => {
-                          const targetCat = [
-                            'stream_manager',
-                            'sync_subs',
-                            'sync_subs_mkv',
-                            'injection',
-                            'custom_merge',
-                            'internal_sync',
-                          ].includes(selectedMod.id)
-                            ? 'audio_subtitles'
-                            : 'general';
+                          const targetCat = (
+                            MODULE_CAPABILITIES[selectedMod.id] || DEFAULT_MODULE_CAPABILITIES
+                          ).settingsTab;
                           setSettingsTab(targetCat);
                           setSettingsOpen(true);
                         }}

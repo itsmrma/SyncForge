@@ -96,6 +96,77 @@ function CategorySectionHeader({ title, subtitle, action }) {
   );
 }
 
+function SecretInputField({
+  label,
+  testId,
+  value,
+  placeholder,
+  helperText,
+  visible,
+  onToggleVisible,
+  onChange,
+  onClear,
+  toggleAriaLabel,
+  clearAriaLabel,
+  clearTooltip,
+}) {
+  return (
+    <TextField
+      label={label}
+      data-testid={testId}
+      type={visible ? 'text' : 'password'}
+      size="small"
+      fullWidth
+      value={value}
+      placeholder={placeholder}
+      onChange={(e) => onChange(e.target.value.trim())}
+      helperText={helperText}
+      slotProps={{
+        input: {
+          endAdornment: (
+            <InputAdornment position="end">
+              <IconButton
+                size="small"
+                aria-label={toggleAriaLabel}
+                onClick={onToggleVisible}
+                edge="end"
+                sx={{
+                  p: 0.5,
+                  color: 'text.secondary',
+                  mr: value ? 0.5 : 0,
+                }}
+              >
+                {visible ? (
+                  <VisibilityOffOutlined sx={{ fontSize: 16 }} />
+                ) : (
+                  <VisibilityOutlined sx={{ fontSize: 16 }} />
+                )}
+              </IconButton>
+              {value ? (
+                <Tooltip title={clearTooltip} arrow>
+                  <IconButton
+                    size="small"
+                    aria-label={clearAriaLabel}
+                    onClick={onClear}
+                    edge="end"
+                    sx={{ p: 0.5, color: 'text.secondary' }}
+                  >
+                    <ClearIcon sx={{ fontSize: 16 }} />
+                  </IconButton>
+                </Tooltip>
+              ) : null}
+            </InputAdornment>
+          ),
+        },
+      }}
+      sx={{
+        '& .MuiOutlinedInput-root': { height: 40 },
+        '& .MuiFormHelperText-root': { fontSize: '0.72rem' },
+      }}
+    />
+  );
+}
+
 function SettingToggleRow({
   title,
   description,
@@ -291,7 +362,7 @@ export default function SettingsView({
     borderRadius: 2,
     border: '1px solid',
     borderColor: 'divider',
-    bgcolor: theme.palette.mode === 'light' ? '#FFFFFF' : '#111622',
+    bgcolor: theme.palette.mode === 'light' ? '#FAFAFC' : '#111622',
     overflow: 'hidden',
   });
 
@@ -342,18 +413,19 @@ export default function SettingsView({
           </Button>
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.25, minWidth: 0 }}>
             <Box
-              sx={{
+              sx={(theme) => ({
                 display: { xs: 'none', sm: 'flex' },
                 alignItems: 'center',
                 justifyContent: 'center',
                 width: 34,
                 height: 34,
                 borderRadius: 1.75,
-                bgcolor: 'rgba(99, 102, 241, 0.14)',
-                border: '1px solid rgba(99, 102, 241, 0.28)',
-                color: 'primary.main',
+                bgcolor: theme.palette.mode === 'light' ? '#E8ECF2' : 'rgba(148, 163, 184, 0.08)',
+                border: '1px solid',
+                borderColor: 'divider',
+                color: 'text.secondary',
                 flexShrink: 0,
-              }}
+              })}
             >
               <Settings sx={{ fontSize: 18 }} />
             </Box>
@@ -444,7 +516,7 @@ export default function SettingsView({
                   color: selected ? 'text.primary' : 'text.secondary',
                   bgcolor: selected
                     ? theme.palette.mode === 'light'
-                      ? '#FFFFFF'
+                      ? '#FAFAFC'
                       : 'rgba(99, 102, 241, 0.14)'
                     : 'transparent',
                   border: '1px solid',
@@ -456,7 +528,7 @@ export default function SettingsView({
                   '&:hover': {
                     bgcolor: selected
                       ? theme.palette.mode === 'light'
-                        ? '#FFFFFF'
+                        ? '#FAFAFC'
                         : 'rgba(99, 102, 241, 0.18)'
                       : theme.palette.mode === 'light'
                       ? 'rgba(15, 23, 42, 0.04)'
@@ -863,123 +935,37 @@ export default function SettingsView({
                 />
                 <Box sx={surfaceSx}>
                   <Box sx={{ p: 2.25, display: 'flex', flexDirection: 'column', gap: 2 }}>
-                    <TextField
+                    <SecretInputField
                       label="OpenSubtitles API Key"
-                      data-testid="opensubtitles-api-key-input"
-                      type={showApiKey ? 'text' : 'password'}
-                      size="small"
-                      fullWidth
+                      testId="opensubtitles-api-key-input"
                       value={settings.opensubtitles_api_key || ''}
                       placeholder="Enter your OpenSubtitles API Consumer Key"
-                      onChange={(e) =>
-                        onChange({ ...settings, opensubtitles_api_key: e.target.value.trim() })
-                      }
+                      visible={showApiKey}
+                      onToggleVisible={() => setShowApiKey((v) => !v)}
+                      onChange={(val) => onChange({ ...settings, opensubtitles_api_key: val })}
+                      onClear={() => onChange({ ...settings, opensubtitles_api_key: '' })}
+                      toggleAriaLabel={showApiKey ? 'Hide API key' : 'Show API key'}
+                      clearAriaLabel="Clear API key"
+                      clearTooltip="Clear OpenSubtitles API Key"
                       helperText={
                         settings.opensubtitles_api_key
                           ? 'Stored in shared user configuration (~/.config/syncforge/config.json)'
                           : 'Leave empty if you do not use online subtitle search tools'
                       }
-                      slotProps={{
-                        input: {
-                          endAdornment: (
-                            <InputAdornment position="end">
-                              <IconButton
-                                size="small"
-                                aria-label={showApiKey ? 'Hide API key' : 'Show API key'}
-                                onClick={() => setShowApiKey(!showApiKey)}
-                                edge="end"
-                                sx={{
-                                  p: 0.5,
-                                  color: 'text.secondary',
-                                  mr: settings.opensubtitles_api_key ? 0.5 : 0,
-                                }}
-                              >
-                                {showApiKey ? (
-                                  <VisibilityOffOutlined sx={{ fontSize: 16 }} />
-                                ) : (
-                                  <VisibilityOutlined sx={{ fontSize: 16 }} />
-                                )}
-                              </IconButton>
-                              {settings.opensubtitles_api_key ? (
-                                <Tooltip title="Clear OpenSubtitles API Key" arrow>
-                                  <IconButton
-                                    size="small"
-                                    aria-label="Clear API key"
-                                    onClick={() =>
-                                      onChange({ ...settings, opensubtitles_api_key: '' })
-                                    }
-                                    edge="end"
-                                    sx={{ p: 0.5, color: 'text.secondary' }}
-                                  >
-                                    <ClearIcon sx={{ fontSize: 16 }} />
-                                  </IconButton>
-                                </Tooltip>
-                              ) : null}
-                            </InputAdornment>
-                          ),
-                        },
-                      }}
-                      sx={{
-                        '& .MuiOutlinedInput-root': { height: 40 },
-                        '& .MuiFormHelperText-root': { fontSize: '0.72rem' },
-                      }}
                     />
 
-                    <TextField
+                    <SecretInputField
                       label="OpenSubtitles User Token (Optional VIP / JWT)"
-                      type={showApiToken ? 'text' : 'password'}
-                      size="small"
-                      fullWidth
                       value={settings.opensubtitles_token || ''}
                       placeholder="Optional User VIP / Bearer Token"
-                      onChange={(e) =>
-                        onChange({ ...settings, opensubtitles_token: e.target.value.trim() })
-                      }
+                      visible={showApiToken}
+                      onToggleVisible={() => setShowApiToken((v) => !v)}
+                      onChange={(val) => onChange({ ...settings, opensubtitles_token: val })}
+                      onClear={() => onChange({ ...settings, opensubtitles_token: '' })}
+                      toggleAriaLabel={showApiToken ? 'Hide token' : 'Show token'}
+                      clearAriaLabel="Clear user token"
+                      clearTooltip="Clear User Token"
                       helperText="Optional: increases daily download quotas for registered or VIP accounts"
-                      slotProps={{
-                        input: {
-                          endAdornment: (
-                            <InputAdornment position="end">
-                              <IconButton
-                                size="small"
-                                aria-label={showApiToken ? 'Hide token' : 'Show token'}
-                                onClick={() => setShowApiToken(!showApiToken)}
-                                edge="end"
-                                sx={{
-                                  p: 0.5,
-                                  color: 'text.secondary',
-                                  mr: settings.opensubtitles_token ? 0.5 : 0,
-                                }}
-                              >
-                                {showApiToken ? (
-                                  <VisibilityOffOutlined sx={{ fontSize: 16 }} />
-                                ) : (
-                                  <VisibilityOutlined sx={{ fontSize: 16 }} />
-                                )}
-                              </IconButton>
-                              {settings.opensubtitles_token ? (
-                                <Tooltip title="Clear User Token" arrow>
-                                  <IconButton
-                                    size="small"
-                                    aria-label="Clear user token"
-                                    onClick={() =>
-                                      onChange({ ...settings, opensubtitles_token: '' })
-                                    }
-                                    edge="end"
-                                    sx={{ p: 0.5, color: 'text.secondary' }}
-                                  >
-                                    <ClearIcon sx={{ fontSize: 16 }} />
-                                  </IconButton>
-                                </Tooltip>
-                              ) : null}
-                            </InputAdornment>
-                          ),
-                        },
-                      }}
-                      sx={{
-                        '& .MuiOutlinedInput-root': { height: 40 },
-                        '& .MuiFormHelperText-root': { fontSize: '0.72rem' },
-                      }}
                     />
                   </Box>
                 </Box>
