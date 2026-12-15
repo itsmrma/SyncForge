@@ -36,6 +36,7 @@
       "app",
       "nsis",
       "deb",
+      "rpm",
       "appimage"
     ],
     "icon": [

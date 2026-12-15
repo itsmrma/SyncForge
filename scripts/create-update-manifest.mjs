@@ -7,11 +7,12 @@ export async function createUpdateManifest(directory, repository, tag) {
   const { version } = JSON.parse(await readFile(path.join(root, 'src-tauri/tauri.conf.json'), 'utf8'));
   if (tag !== `v${version}`) throw new Error(`Release tag must be v${version}`);
   if (!/^[\w.-]+\/[\w.-]+$/.test(repository)) throw new Error('Invalid release repository');
-  // macOS is a universal bundle: both native architectures use the same signed archive.
   const bundles = [
-    { file: `SyncForge-Windows-${version}-setup.exe`, targets: ['windows-x86_64'] },
-    { file: `SyncForge-macOS-${version}.tar.gz`, targets: ['darwin-aarch64', 'darwin-x86_64'] },
-    { file: `SyncForge-Linux-${version}-x86_64.AppImage`, targets: ['linux-x86_64'] },
+    { file: `SyncForge-Windows-x64-${version}-setup.exe`, targets: ['windows-x86_64'] },
+    { file: `SyncForge-Windows-arm64-${version}-setup.exe`, targets: ['windows-aarch64'] },
+    { file: `SyncForge-macOS-AppleSilicon-${version}.tar.gz`, targets: ['darwin-aarch64'] },
+    { file: `SyncForge-Linux-x64-${version}.AppImage`, targets: ['linux-x86_64'] },
+    { file: `SyncForge-Linux-arm64-${version}.AppImage`, targets: ['linux-aarch64'] },
   ];
   const platforms = {};
   for (const { file, targets } of bundles) {
