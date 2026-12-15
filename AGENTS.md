@@ -145,3 +145,20 @@ npm run docs:check   # design/v1/ consistency & traceability checks
 - **Alignment & Layout**: Always ensure form inputs and action buttons maintain pixel-perfect vertical alignment (e.g., using `alignItems: 'flex-start'` on containers where input fields have `helperText`, with buttons matching the 40px small input height).
 - **Clear Buttons**: Input clear actions (`X`) must be integrated inside the input box as an `InputAdornment` (`slotProps.input.endAdornment`), never floating disconnected outside adjacent action buttons.
 
+---
+
+## Agent skills
+
+### Issue tracker
+
+Issues and specs are tracked in GitHub Issues for `itsmrma/SyncForge` via the `gh` CLI. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+Default five-role triage vocabulary (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`). See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context layout (`GLOSSARY.md`, `docs/adr/`, and existing living ADRs in `design/v1/adr/`). See `docs/agents/domain.md`.
+
+
