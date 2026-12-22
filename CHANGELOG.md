@@ -1,10 +1,10 @@
 # Changelog
 
-## 3.5.4 - Interface Polish
+## 3.5.5 - Full-Screen Settings & 5-Target Releases
 
-- **Calmer Interface**: Removed decorative gradients, radial color washes, colored glows, and frosted-glass blur from buttons, cards, progress bars, and the completion notification. Buttons and progress bars now use solid brand colors, and the error color is toned down.
-- **Readable Labels**: Section labels such as Active Profile, Media Inspector, and Quick Shortcuts no longer use uppercase with wide letter spacing. Headings use lighter weights (500 to 600 instead of 700 to 800), and small text no longer uses negative letter spacing.
-- **Real Font Weights**: Bundled the variable Inter font so weights 500 and 600 render correctly instead of falling back to Regular or Bold.
-- **Quieter Selection States**: The selected sidebar module, Settings tabs, and theme selector use a neutral raised surface instead of an indigo tint and border. Settings section icons share one color.
-- **Clearer Status**: The workspace status is a small colored dot with Ready, Processing, or Stopping in place of an uppercase pill. The inspector shows Idle or Running with elapsed time instead of STANDBY or LIVE. Active Profile options are neutral, with enabled options shown in brighter text.
-- **Simpler Motion**: The completion notification fades and rises without scaling. Page transitions share one easing curve, and catch-all `transition: all` rules now animate only color and background properties.
+- **Full-Screen Settings**: Settings now opens as a dedicated two-pane full-screen view with grouped navigation and a draggable divider, replacing the previous Settings dialog.
+- **Simplified Workspace & Sidebar**: Grouped sidebar navigation, a cleaner module workspace, and a redesigned Keyboard Shortcuts category keep configuration in one place.
+- **Five Release Targets**: Releases now build for Windows x64 and arm64, Linux x64 and arm64 (AppImage, `.deb`, `.rpm`, and standalone CLI), and macOS Apple Silicon, with a single complete update manifest.
+- **Expanded Headless CLI**: Removed the MCP server and added OpenSubtitles plus standalone media utilities to `syncforge-cli` (`opensubtitles`, `extract`, `convert-opus`, `sync-sub`, `match`).
+- **Custom Track Merge**: Source B now supports subtitle files up to depth 1, alongside targeted drag-and-drop and a batch metadata editor.
+- **Docs & Frontend**: Added OS-specific development setup instructions to the README, modernized the frontend per Modern Web Guidance, and refreshed web, Cargo, and MCP dependencies.
