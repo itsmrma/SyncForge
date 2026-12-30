@@ -1,0 +1,35 @@
+# SyncForge headless web server: mobile PWA UI + JSON/WebSocket API.
+#
+# Usage:
+#   docker compose up -d
+#   open http://localhost:8080
+services:
+  syncforge:
+    build:
+      context: .
+    image: syncforge:local
+    container_name: syncforge
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    volumes:
+      # Media libraries exposed to the web UI (adjust host paths as needed).
+      - ./media/source:/media/source
+      - ./media/dest:/media/dest
+      # Persistent application configuration.
+      - ./config:/config
+    environment:
+      # User/group that runs the server and owns /config (match your host user).
+      PUID: "1000"
+      PGID: "1000"
+      # File creation mask applied before dropping privileges.
+      UMASK: "022"
+      # Optional overrides (defaults match the container layout):
+      # SYNCFORGE_PORT: "8080"
+      # SYNCFORGE_SOURCE_DIRS: "/media/source"
+      # SYNCFORGE_DEST_DIR: "/media/dest"
+      # SYNCFORGE_CONFIG_DIR: "/config"
+      # Optional: enable password protection for the UI and /api routes.
+      # SYNCFORGE_PASSWORD: "set-a-strong-password"
+      # Optional: serve the app under a sub-path behind a reverse proxy.
+      # SYNCFORGE_BASE_PATH: "/"

@@ -1,0 +1,14 @@
+# Keep the Docker build context minimal: only paths consumed by the Dockerfile.
+*
+!Cargo.toml
+!Cargo.lock
+!src-tauri
+!vendor
+!web-mobile
+!docker
+
+# Never ship dependency/build artifacts even inside re-included paths.
+**/node_modules
+**/dist
+**/target
+**/.vite
