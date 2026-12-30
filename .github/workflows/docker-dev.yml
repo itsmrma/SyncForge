@@ -1,0 +1,60 @@
+name: Publish Docker :dev
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'Dockerfile'
+      - '.dockerignore'
+      - 'docker/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'vendor/glib/**'
+      - 'src-tauri/**'
+      - 'web-mobile/**'
+      - '.github/workflows/docker-dev.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: docker-dev-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  docker-dev:
+    name: Build and publish ghcr.io/itsmrma/syncforge:dev
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Set up QEMU (multi-arch emulation)
+        uses: docker/setup-qemu-action@v3
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and publish multi-arch :dev image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ghcr.io/itsmrma/syncforge:dev
+          labels: |
+            org.opencontainers.image.title=SyncForge
+            org.opencontainers.image.description=Headless web server for SyncForge with the mobile PWA UI (dev channel)
+            org.opencontainers.image.source=https://github.com/itsmrma/SyncForge
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
