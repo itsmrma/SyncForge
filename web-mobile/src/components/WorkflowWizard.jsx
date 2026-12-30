@@ -1,11 +1,12 @@
 // Full-screen three-step workflow wizard: Step 1 Operation, Step 2 Tracks,
-// Step 3 Destination/Review. Step 3 rendering is a clean integration point
-// for the `WizardStepDestination` component delivered by ticket T12.
+// Step 3 Destination/Review. Step 3 renders `WizardStepDestination` and keeps
+// a live `api.namingPreview` effect plus the `api.createJob` enqueue handler.
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { api } from '../api.js';
 import { Icon } from '../icons.jsx';
 import { getModule, IN_PLACE_MODULES, OPUS_MODULES, TWO_INPUT_MODULES } from '../modules.js';
+import { WizardStepDestination } from './WizardStepDestination.jsx';
 import { WizardStepOperation } from './WizardStepOperation.jsx';
 import { WizardStepTracks } from './WizardStepTracks.jsx';
 
@@ -242,6 +243,66 @@ export function WorkflowWizard({ launch, mounts, presets, settings, onClose, onE
     setState((prev) => ({ ...prev, step: 3 }));
   }, [setState]);
 
+  // --- live naming preview for Step 3 (output modules only) ------------------
+  // Latest completed preview fetch: { key, data, error }. A fetch is in
+  // flight while the stored key does not match the effective preview key, so
+  // `previewLoading` is derived rather than stored.
+  const [previewFetch, setPreviewFetch] = useState(null);
+
+  const previewFiles = useMemo(() => {
+    if (isInPlace) return [];
+    const files = (state.analysis?.groups ?? []).flatMap((group) => group.files ?? []);
+    if (files.length > 0) return files;
+    return state.sourcePath ? [state.sourcePath] : [];
+  }, [isInPlace, state.analysis, state.sourcePath]);
+
+  const previewKey = useMemo(() => {
+    if (state.step !== 3 || isInPlace || !state.destCategory || previewFiles.length === 0) {
+      return null;
+    }
+    return JSON.stringify({
+      destCategory: state.destCategory,
+      files: previewFiles,
+      naming: { ...DEFAULT_NAMING, ...state.naming },
+      collisionPolicy: state.collisionPolicy,
+    });
+  }, [state.step, isInPlace, state.destCategory, previewFiles, state.naming, state.collisionPolicy]);
+
+  const previewLoading = previewKey !== null && previewFetch?.key !== previewKey;
+  const previewError = previewFetch?.key === previewKey ? (previewFetch.error ?? null) : null;
+  const preview = previewFetch?.key === previewKey ? (previewFetch.data ?? null) : null;
+
+  useEffect(() => {
+    if (!previewKey || previewFetch?.key === previewKey) return undefined;
+    let active = true;
+    // Debounced so typing in the naming inputs does not spam the backend.
+    const timer = setTimeout(() => {
+      api
+        .namingPreview({
+          destCategory: state.destCategory,
+          files: previewFiles,
+          naming: { ...DEFAULT_NAMING, ...state.naming },
+          collisionPolicy: state.collisionPolicy,
+        })
+        .then((result) => {
+          if (!active) return;
+          setPreviewFetch({ key: previewKey, data: result, error: null });
+        })
+        .catch((err) => {
+          if (!active) return;
+          setPreviewFetch({
+            key: previewKey,
+            data: null,
+            error: err?.message ?? 'Could not compute the naming preview.',
+          });
+        });
+    }, 250);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [previewKey, previewFetch, state.destCategory, previewFiles, state.naming, state.collisionPolicy]);
+
   // Applies a saved preset: module, language-track selections, Opus settings
   // and destination configuration. Module-specific inputs are reset first so
   // stale selections from the previous module never leak into the job.
@@ -286,7 +347,8 @@ export function WorkflowWizard({ launch, mounts, presets, settings, onClose, onE
     [setState],
   );
 
-  const queueJob = useCallback(async () => {
+  // Builds the fully constructed JobSpec and submits it via `api.createJob`.
+  const handleEnqueue = useCallback(async () => {
     if (submitting) return;
     setSubmitting(true);
     setQueueError(null);
@@ -363,23 +425,21 @@ export function WorkflowWizard({ launch, mounts, presets, settings, onClose, onE
           />
         ) : null}
         {state.step === 3 ? (
-          <section className="wz-destination" aria-label="Destination and review">
-            {/* T12 integration point: render <WizardStepDestination
-                state={state} setState={setState} mounts={mounts} /> here. */}
-            <div className="placeholder">
-              <span className="placeholder-icon">
-                <Icon name="folder" size={28} />
-              </span>
-              <strong>
-                {isInPlace ? 'Review' : 'Destination'}
-              </strong>
-              <span>
-                {isInPlace
-                  ? 'Review the selected tracks and queue the in-place update.'
-                  : 'Destination folder, naming and collision controls land with the next mobile build.'}
-              </span>
-            </div>
-            {queueError ? <p className="wz-queue-error">{queueError}</p> : null}
+          <section className="wz-destination" aria-label={isInPlace ? 'Review' : 'Destination'}>
+            <WizardStepDestination
+              state={state}
+              setState={setState}
+              mounts={mounts}
+              analysis={state.analysis}
+              preview={preview}
+              previewLoading={previewLoading}
+              previewError={previewError}
+            />
+            {queueError ? (
+              <p className="wz-queue-error" role="alert">
+                {queueError}
+              </p>
+            ) : null}
           </section>
         ) : null}
       </div>
@@ -402,7 +462,7 @@ export function WorkflowWizard({ launch, mounts, presets, settings, onClose, onE
             type="button"
             className="btn btn-primary"
             disabled={!step1Ready || submitting}
-            onClick={queueJob}
+            onClick={handleEnqueue}
           >
             {submitting ? 'Queueing…' : 'Queue job'}
           </button>
