@@ -3,6 +3,9 @@ pub mod core;
 pub mod features;
 pub mod ui;
 
+#[cfg(feature = "web")]
+pub mod web;
+
 #[cfg(feature = "gui")]
 mod updater;
 

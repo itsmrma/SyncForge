@@ -10,6 +10,7 @@ default-run = "SyncForge"
 [features]
 default = ["gui"]
 gui = ["dep:tauri", "dep:rfd", "dep:tauri-build", "dep:tauri-plugin-updater"]
+web = ["dep:axum", "dep:tokio", "dep:tower-http", "dep:futures-util", "dep:hmac", "dep:sha2", "dep:hex"]
 
 [lib]
 name = "syncforge_lib"
@@ -23,6 +24,11 @@ required-features = ["gui"]
 [[bin]]
 name = "syncforge-cli"
 path = "src/bin/syncforge-cli.rs"
+
+[[bin]]
+name = "syncforge-web"
+path = "src/bin/syncforge-web.rs"
+required-features = ["web"]
 
 [build-dependencies]
 tauri-build = { version = "2", features = [], optional = true }
@@ -40,6 +46,16 @@ reqwest = { version = "0.13", default-features = false, features = ["blocking", 
 rustls = { version = "0.23", default-features = false, features = ["ring"] }
 url = "2"
 regex = "1"
+axum = { version = "0.8", features = ["ws", "multipart", "json", "macros"], optional = true }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "fs", "signal", "time"], optional = true }
+tower-http = { version = "0.6", features = ["fs", "trace", "set-header"], optional = true }
+futures-util = { version = "0.3", optional = true }
+hmac = { version = "0.12", optional = true }
+sha2 = { version = "0.10", optional = true }
+hex = { version = "0.4", optional = true }
+
+[dev-dependencies]
+tower = { version = "0.5", features = ["util"] }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
