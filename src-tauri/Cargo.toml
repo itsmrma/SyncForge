@@ -56,6 +56,7 @@ hex = { version = "0.4", optional = true }
 
 [dev-dependencies]
 tower = { version = "0.5", features = ["util"] }
+tokio-tungstenite = "0.29"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
