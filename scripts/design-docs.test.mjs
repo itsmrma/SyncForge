@@ -27,6 +27,7 @@ const REQUIRED_ADRS = [
   'ADR-0004.md',
   'ADR-0005.md',
   'ADR-0006.md',
+  'ADR-0007.md',
 ];
 
 function listMarkdownFiles(dir) {

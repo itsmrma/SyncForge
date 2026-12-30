@@ -185,6 +185,125 @@ classDiagram
 | `PendingUpdate`, `InstallReservation` | `src-tauri/src/updater.rs` | Signed HTTPS update download state and RAII `run_lock` reservation | FR-11, FR-14, QR-03, C-07, ADR-0006 |
 | `FftPlanner` | `rustfft` crate | Forward and inverse FFT for audio waveform cross-correlation | FR-05, FR-07, QR-01, ADR-0001 |
 
+### 1.3 Web Server, Queue, and Sandbox Layer
+
+The `syncforge-web` binary (Cargo `web` feature) wires the shared `Api` to a headless HTTP/WebSocket surface. `WebJobBridge` implements `FrontendBridge` non-interactively, and the sequential `JobQueue` worker calls `Api::run_module` one job at a time, preserving the `run_lock` admission semantics of ADR-0006.
+
+```mermaid
+classDiagram
+    class AppState {
+        +config: Arc~WebConfig~
+        +api: Api
+        +queue: JobQueue
+        +presets: PresetStore
+        +auth: AuthManager
+        +events_tx: broadcast
+    }
+    class WebConfig {
+        +source_roots: list~MountRoot~
+        +dest_root: MountRoot
+        +config_dir: str
+        +port: int
+        +base_path: str
+        +password: str
+        +static_dir: str
+    }
+    class MountRoot {
+        +id: str
+        +label: str
+        +kind: str
+        +path: str
+    }
+    class JobQueue {
+        +enqueue(spec: JobSpec) JobRecord
+        +cancel(id: str) JobRecord
+        +get(id: str) JobRecord
+        +spawn_worker() None
+    }
+    class JobRecord {
+        +id: str
+        +spec: JobSpec
+        +status: JobStatus
+        +logs: list~str~
+        +percent: float
+    }
+    class JobSpec {
+        +module: str
+        +video: str
+        +sub: str
+        +output: str
+        +settings: Value
+        +dest_category: str
+        +naming: NamingOptions
+        +collision_policy: CollisionPolicy
+        +uploads: list~str~
+    }
+    class Preset {
+        +name: str
+        +spec: JobSpec
+        +created_at: int
+    }
+    class PresetStore {
+        +path: str
+    }
+    class WebJobOptions {
+        +group_selections: dict
+        +pairs: list
+        +opus_mode: str
+    }
+    class GroupTrackSelection
+    class MetadataEditSpec
+    class WebJobBridge {
+        -api: Api
+        -options: WebJobOptions
+        -job_id: str
+    }
+    class AuthManager {
+        -password: str
+        -signing_key: bytes
+    }
+    class NamingOptions {
+        +enabled: bool
+        +media_kind: str
+        +season: int
+    }
+    class CollisionPolicy
+    class NamingPreview {
+        +folder_path: str
+        +files: list
+        +collisions: list
+    }
+
+    AppState *-- JobQueue
+    AppState *-- PresetStore
+    AppState *-- AuthManager
+    AppState --> Api : orchestrates
+    AppState ..> WebConfig
+    WebConfig *-- "1..*" MountRoot : roots
+    JobQueue *-- "0..*" JobRecord : jobs
+    JobRecord *-- JobSpec : spec
+    Preset *-- JobSpec : spec
+    PresetStore ..> Preset : persists
+    JobSpec *-- NamingOptions : naming
+    JobSpec ..> CollisionPolicy : policy
+    JobQueue ..> WebJobBridge : creates per job
+    WebJobBridge ..|> FrontendBridge : implements
+    WebJobBridge *-- WebJobOptions : options
+    WebJobOptions *-- "0..*" GroupTrackSelection
+    WebJobOptions *-- "0..*" MetadataEditSpec
+    NamingOptions ..> NamingPreview : previews as
+```
+
+| Type | Source File | Responsibility | Requirements / Contracts |
+|---|---|---|---|
+| `AppState`, `build_router` | `src-tauri/src/web/routes.rs` | Axum router nested under `SYNCFORGE_BASE_PATH` + `/api`, auth middleware, JSON REST handlers, WebSocket event fan-out, per-route sandbox path resolution | FR-15, FR-18, QR-06, C-13, C-14, C-16 |
+| `JobQueue`, `JobSpec`, `JobRecord`, `JobStatus`, `Preset`, `PresetStore` | `src-tauri/src/web/queue.rs` | Sequential queue with a single worker calling `Api::run_module`, atomic persistence of `jobs.json`/`presets.json` under `SYNCFORGE_CONFIG_DIR`, bounded 500-line logs, restart marking of running jobs as `interrupted`, staging cleanup | FR-18, C-13 |
+| `WebJobBridge`, `WebJobOptions`, `GroupTrackSelection`, `MetadataEditSpec` | `src-tauri/src/web/bridge.rs` | Non-interactive `FrontendBridge` implementation answering wizard-selected track groups, explicit matcher pairs, and metadata edits without dialogs | FR-15, C-13 |
+| `WebConfig`, `MountRoot`, `resolve_in_roots`, `delete_source_path` (Sandbox) | `src-tauri/src/web/sandbox.rs` | Mount-root configuration from `SYNCFORGE_*` environment variables, canonicalized path resolution rejecting `..`/symlink escapes, confirmation-gated source-mount cleanup, mount roots never deletable | FR-16, C-14 |
+| Naming engine (`detect_media_metadata`, `compute_naming_preview`, `resolve_collision_path`, `atomic_move_file`) | `src-tauri/src/web/naming.rs` | Radarr/Sonarr-style movie/series layouts, title/year/season/episode detection, `overwrite`/`skip`/`suffix` collision policies, collision-checked atomic moves into the destination mount | FR-17, C-15 |
+| `AuthManager`, `extract_session_token`, `is_secure_request` | `src-tauri/src/web/auth.rs` | Optional single-password gate: constant-time HMAC-SHA256 password check, deterministic session token, `syncforge_session` cookie handling, 401 responses | FR-18, C-14 |
+| Mobile PWA shell (Variant A "Precision Media Foundry") | `web-mobile/src/App.jsx`, `web-mobile/src/components/*`, `web-mobile/src/api.js` | Touch-first tab shell (Files, Modules, Queue, Settings), three-step `WorkflowWizard` (Operation → Tracks → Destination), `LoginView`, REST/WS client with polling fallback, installable manifest + service worker (`public/manifest.webmanifest`, `public/sw.js`) | FR-15, FR-17, FR-18, QR-06, C-13, C-15 |
+
 ---
 
 ## 2. Sequence Diagrams
@@ -294,6 +413,43 @@ sequenceDiagram
         SUB-->>INJ: Ok(0)
         INJ-->>-API: Ok(())
     end
+```
+
+### 2.4 System Interaction: Mobile Web Job Enqueue, Sequential Execution, and Live Events
+
+- **Requirements:** FR-15, FR-16, FR-17, FR-18, QR-06
+- **Contracts:** C-13 (REST/WS), C-14 (sandbox & auth), C-15 (naming preview)
+- **Initial condition:** The Docker container is running, the PWA is loaded, and the user has authenticated if `SYNCFORGE_PASSWORD` is set.
+- **Trigger:** The wizard submits a `JobSpec` via `POST /api/jobs`.
+
+```mermaid
+sequenceDiagram
+    participant PWA as web-mobile PWA
+    participant RT as routes (auth gate)
+    participant Q as JobQueue
+    participant BR as WebJobBridge
+    participant API as Api (run_lock)
+    participant WS as WebSocket clients
+
+    PWA->>+RT: POST /api/jobs (JobSpec)
+    alt auth required and no valid session cookie
+        RT-->>PWA: 401 authentication required
+    else paths outside mount roots or unknown module
+        RT-->>PWA: 400 error
+    else accepted
+        RT->>Q: enqueue(spec)
+        Q->>WS: job_updated (queued)
+        RT-->>-PWA: 200 JobRecord
+        Note over Q: single worker picks the next queued job
+        Q->>BR: create bridge with WebJobOptions
+        Q->>API: run_module(module, settings, paths, repeat=false)
+        API-->>Q: TaskProgress callbacks
+        Q->>WS: job_progress / job_log events
+        opt dest_category set
+        Q->>Q: naming preview + collision-checked atomic moves
+        Q->>WS: queue_snapshot (completed)
+    end
+    Note over Q: cancel request sets TaskProgress cancel_event;<br/>terminal jobs clean temp_uploads
 ```
 
 ---

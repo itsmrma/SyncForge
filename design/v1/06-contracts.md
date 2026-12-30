@@ -2,7 +2,7 @@
 
 [<- Data Model](05-data-model.md)
 
-**Document:** `design/v1/06-contracts.md` (CTR) · **Answers:** *exactly how do the Desktop GUI and Headless CLI communicate with the backend and external services?*
+**Document:** `design/v1/06-contracts.md` (CTR) · **Answers:** *exactly how do the Desktop GUI, Headless CLI, and Self-Hosted Mobile Web App communicate with the backend and external services?*
 
 ---
 
@@ -22,6 +22,10 @@
 | [C-10](#25-c-10---cli-diagnostics-and-config) | CLI | `inspect`, `delay`, `preview`, `tools`, `modules`, `config` | Shell / User | `syncforge-cli` |
 | [C-11](#26-c-11---cli-standalone-media-utilities) | CLI | `extract`, `convert-opus`, `sync-sub`, `match` | Shell / Script / User | `syncforge-cli` |
 | [C-12](#27-c-12---cli-opensubtitles-integration) | CLI + HTTPS | `opensubtitles search|download|auto-sync|hash|config` | Shell / User | `syncforge-cli` -> OpenSubtitles REST API v1 |
+| [C-13](#33-c-13---web-rest-and-event-contract) | HTTP REST + WebSocket | PWA job lifecycle, browsing, inspection, naming, settings, presets | `web-mobile/` PWA | `syncforge-web` (`web/routes.rs`) |
+| [C-14](#34-c-14---mount-sandbox-and-auth-cookie-contract) | HTTP middleware + sandbox | Path confinement to mount roots and optional session-cookie auth | `syncforge-web` routes | Sandbox (`web/sandbox.rs`) + `AuthManager` (`web/auth.rs`) |
+| [C-15](#35-c-15---radarr-and-sonarr-naming-and-collision-contract) | HTTP REST | Radarr/Sonarr-style naming preview and collision resolution | `web-mobile/` PWA wizard | Naming engine (`web/naming.rs`) |
+| [C-16](#36-c-16---docker-container-env-and-health-contract) | Container env + healthcheck | `SYNCFORGE_*`/`PUID`/`PGID`/`UMASK` configuration and `/api/health` probe | Docker / Compose operator | `syncforge-web` process + container entrypoint |
 
 ---
 
@@ -157,3 +161,82 @@ Shared DTOs (`PathsInput`, `RunResult`, `Track`, `ToolStatus`) are defined in [D
   - `hash <FILE> [--json]`
   - `config [--api-key <KEY>] [--token <TOKEN>] [--json]`
 - **Requirements:** FR-13, QR-03, CON-03, CON-05
+
+---
+
+## 3. Self-Hosted Web Server Contracts (Mobile PWA <-> `syncforge-web`)
+
+### 3.1 Protocol Specifications
+
+| Item | Value |
+|---|---|
+| Server | `syncforge-web` (axum + tokio, Cargo `web` feature), listening on `0.0.0.0:<SYNCFORGE_PORT>` (default `8080`) |
+| URL layout | PWA bundle served under `SYNCFORGE_BASE_PATH` (default `/`); JSON API under `<base_path>/api/...`; events over `<base_path>/api/events` (WebSocket) |
+| Payloads | JSON with `camelCase` fields for HTTP DTOs; WebSocket frames are tagged with `"type"` in `snake_case` (`queue_snapshot`, `job_updated`, `job_progress`, `job_log`) |
+| Auth | When `SYNCFORGE_PASSWORD` is set, every `/api` route requires the `syncforge_session` cookie (see C-14); otherwise the server is open on the private network |
+| Concurrency | `POST /api/jobs` enqueues into the sequential `JobQueue`; the worker runs exactly one `Api::run_module` task at a time, preserving the `run_lock` admission semantics (see C-01) |
+| Error format | `400` with `{ "status": 400, "error": "<message>" }` for sandbox/validation failures, `401` with `{ "status": 401, "error": "authentication required" }` when auth is required and the session cookie is missing or invalid, `404`/`405`/`500` per Axum defaults |
+| Reverse proxy | Honors `x-forwarded-proto` / `x-forwarded-port` headers to decide `Secure` cookie emission behind TLS-terminating proxies |
+
+### 3.2 DTOs
+
+Shared DTOs (`JobSpec`, `JobRecord`, `Preset`, `NamingOptions`, `NamingPreview`, `MountRoot`, `WebConfig`) are defined in [DM.2](05-data-model.md#2-data-dictionary) and [DM.4](05-data-model.md#4-files-read-and-written).
+
+### 3.3 C-13 - Web REST and Event Contract
+
+- **Endpoints** (all under `<base_path>/api`):
+  - `GET /health` — liveness probe (used by the Docker healthcheck)
+  - `GET /auth/status`, `POST /auth/login`, `POST /auth/logout` — session bootstrap (see C-14)
+  - `GET /mounts` — list sandboxed mount roots
+  - `GET /fs/list?path=...`, `POST /fs/mkdir` (`{ parent?, name }`), `POST /fs/delete-source` (`{ path, confirmed }`) — sandboxed browsing (see C-14)
+  - `POST /inspect/analyze` (`{ path }`) — track/media analysis for the wizard
+  - `POST /match` (`{ target, source, source_kind? }`) — episode pairing preview
+  - `POST /naming/preview` — renamed output layout (see C-15)
+  - `POST /subtitles/upload` — multipart subtitle upload into `<config_dir>/temp_uploads` (extension- and size-limited)
+  - `POST /opensubtitles/search`, `POST /opensubtitles/download` — server-side OpenSubtitles REST v1 proxy
+  - `GET /jobs`, `POST /jobs` (`JobSpec`), `GET /jobs/{id}`, `POST /jobs/{id}/cancel` — queue lifecycle
+  - `GET /events` — WebSocket event stream
+  - `GET /settings`, `PUT /settings` — `config.json` in `SYNCFORGE_CONFIG_DIR`
+  - `GET /presets`, `POST /presets`, `DELETE /presets/{id}` — named `JobSpec` presets
+- **WebSocket events** (`{"type": ...}` frames pushed to every connected client):
+  - `queue_snapshot` — `{ jobs: JobRecord[] }` on connect and after queue mutations
+  - `job_updated` — `{ job: JobRecord }` on any status/log change
+  - `job_progress` — `{ job_id, current_file, file_index, total_files, percent }`
+  - `job_log` — `{ job_id, line }` (bounded to `MAX_LOG_LINES` = 500 per job)
+- **Validation & error cases:** unknown module or paths outside the sandbox at enqueue time return `400`; cancelling a terminal job returns `400`; the PWA falls back to polling `GET /jobs` when the WebSocket cannot be established.
+- **Requirements:** FR-15, FR-18, QR-06
+
+### 3.4 C-14 - Mount Sandbox and Auth Cookie Contract
+
+- **Sandbox:** every user-supplied path is canonicalized inside the configured mount roots (`SYNCFORGE_SOURCE_DIRS` source mounts + `SYNCFORGE_DEST_DIR` destination). Parent traversal (`..`), absolute paths outside the roots, and symlink escapes are rejected; symlinks resolving inside a root are allowed. Mount roots themselves can never be deleted.
+- **Source cleanup:** `POST /fs/delete-source` deletes only files/directories inside source mounts, requires `confirmed: true`, and refuses destination-mount paths; writes are restricted to the destination mount and `SYNCFORGE_CONFIG_DIR`.
+- **Auth cookie:** when `SYNCFORGE_PASSWORD` is non-empty, `POST /auth/login` (`{ password }`) verifies the password with a constant-time HMAC-SHA256 check and responds `Set-Cookie: syncforge_session=<hex token>; Path=/; HttpOnly; SameSite=Lax; Max-Age=2592000` (plus `Secure` when the request is HTTPS-aware). The token is an HMAC-SHA256 value deterministically derived from the password, so sessions survive restarts without server-side storage. `POST /auth/logout` expires the cookie (`Max-Age=0`). Unauthenticated `/api` requests receive `401` with `{ "status": 401, "error": "authentication required" }`; `GET /auth/status` reports `{ authRequired, authenticated }`; a wrong password on login returns `401` with `{ "error": "invalid password" }`.
+- **Requirements:** FR-16, FR-18
+
+### 3.5 C-15 - Radarr and Sonarr Naming and Collision Contract
+
+- **Request:** `POST /api/naming/preview` with `{ dest_category, files: string[], naming?: NamingOptions, collision_policy?: "overwrite" | "skip" | "suffix" }` (default policy `suffix`). All paths are sandbox-resolved; paths outside the destination/source mounts return `400`.
+- **Response:** `NamingPreview { folder_path, folder_exists, files: NamingFilePreview[], collisions }` where each `NamingFilePreview` carries `{ orig_path, orig_name, out_name, collision }`.
+- **Layouts:** movies render as `<Title> (<Year>)/<Title> (<Year>)[ <QualityTags>].mkv` (year omitted when blank); series render as `<Title>/Season <SS>/<Title> - S<SS>E<EE>[ <QualityTags>].mkv` with zero-padded numbering, avoiding double-nesting when the category folder already ends with that season. `save_directly` skips the subfolder; `enabled: false` preserves original names.
+- **Collisions:** `overwrite` replaces the target, `skip` leaves the existing file untouched, `suffix` appends a unique suffix (UUID-based) so no existing file is ever silently replaced; applied moves use copy-then-rename atomicity.
+- **Requirements:** FR-17
+
+### 3.6 C-16 - Docker Container Env and Health Contract
+
+- **Environment variables:**
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `SYNCFORGE_PORT` | `8080` | HTTP/WebSocket listen port |
+| `SYNCFORGE_STATIC_DIR` | `/app/static` | Built `web-mobile/` PWA bundle directory |
+| `SYNCFORGE_CONFIG_DIR` | `/config` | Persistent settings, `jobs.json`, `presets.json`, uploads |
+| `SYNCFORGE_SOURCE_DIRS` | `/media/source` | Comma-separated read/browse source mount roots |
+| `SYNCFORGE_DEST_DIR` | `/media/dest` | Destination mount root for outputs and renames |
+| `SYNCFORGE_BASE_PATH` | `/` | Sub-path prefix behind a reverse proxy |
+| `SYNCFORGE_PASSWORD` | unset | Enables session-cookie auth when non-empty |
+| `PUID` / `PGID` / `UMASK` | `1000` / `1000` / `022` | Entrypoint privilege alignment |
+
+- **Health:** `HEALTHCHECK` probes `GET http://127.0.0.1:${SYNCFORGE_PORT}/api/health` every 30 s (5 s timeout, 15 s start period, 3 retries).
+- **Entrypoint:** runs as root when needed, applies `UMASK`, creates/aligns the `PUID`/`PGID` user and group, `chown`s `/config`, then drops privileges via `gosu` and execs `syncforge-web`; already-non-root containers skip the `gosu` hop. Graceful shutdown on `SIGINT`/`SIGTERM`.
+- **Runtime image:** slim Debian base containing only the media tooling (`mkvtoolnix`, `ffmpeg`, `python3` + `ffsubsync`, `ca-certificates`, `curl`, `gosu`) — no GUI/WebKit libraries.
+- **Requirements:** FR-15, FR-18, QR-06
