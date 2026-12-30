@@ -16,6 +16,11 @@ erDiagram
     MEDIA_FILE ||--|{ TRACK : "contains"
     WORKFLOW_SCRIPT ||--|{ WORKFLOW_JOB : "defines"
     WORKFLOW_JOB ||--|| TASK_EXECUTION : "runs as"
+    WEB_CONFIG ||--o{ JOB_RECORD : "queues and persists"
+    JOB_RECORD ||--|| JOB_SPEC : "runs"
+    PRESET ||--|| JOB_SPEC : "reuses"
+    JOB_SPEC ||--o| NAMING_OPTIONS : "configures"
+    NAMING_OPTIONS ||--|| NAMING_PREVIEW : "previews as"
 
     USER_CONFIG {
         string config_path PK
@@ -79,6 +84,55 @@ erDiagram
         string sub
         string output
         bool yes
+    }
+    WEB_CONFIG {
+        string config_dir "SYNCFORGE_CONFIG_DIR"
+        list source_roots "mount roots"
+        string dest_root
+        int port
+        string base_path
+        string password "optional"
+    }
+    JOB_SPEC {
+        string module
+        string video
+        string sub
+        string output
+        json settings
+        string dest_category
+        json naming
+        string collision_policy "overwrite, skip, suffix"
+        list uploads
+    }
+    JOB_RECORD {
+        string id PK
+        string status "queued, running, completed, failed, cancelled, interrupted"
+        int created_at "epoch seconds"
+        int updated_at "epoch seconds"
+        list logs "bounded, 500 lines"
+        float percent
+        string message
+        string output_dir
+    }
+    PRESET {
+        string name PK
+        json spec
+        int created_at "epoch seconds"
+    }
+    NAMING_OPTIONS {
+        bool enabled
+        string media_kind "movie, series"
+        string title
+        string year
+        int season
+        bool keep_quality_tags
+        bool save_directly
+    }
+    NAMING_PREVIEW {
+        string folder_path
+        bool folder_exists
+        list files
+        list collisions
     }
 ```
 
@@ -144,13 +198,52 @@ erDiagram
 | `CliRunOptions` | `json_output` | boolean | - | `true` / `false` | yes | Emit structured JSON result to stdout |
 | `CliRunOptions` | `pairs` | list of `(string, string)` | - | Explicit `(target, source)` pairs | no | Overrides automatic batch pairing |
 
+### 2.5 Web Queue Types: `JobSpec`, `JobRecord`, `Preset`, `JobStatus` (`src-tauri/src/web/queue.rs`)
+
+| Entity | Attribute | Type | Unit | Values / constraints | Required | Meaning |
+|---|---|---|---|---|---|---|
+| `JobSpec` | `module` | string | - | Normalized module ID (aliases resolved at enqueue) | yes | Processing module to run |
+| `JobSpec` | `video` / `sub` / `output` | string | - | Sandbox-relative or absolute paths inside mount roots | no | Target, source, and output paths |
+| `JobSpec` | `settings` | JSON value | - | Object forwarded verbatim to `Api::run_module` | yes | Per-module settings |
+| `JobSpec` | `options` | `WebJobOptions` | - | Pre-answered track/pairing/metadata selections | yes | Non-interactive prompt answers for `WebJobBridge` |
+| `JobSpec` | `dest_category` | string | - | Destination category folder inside the destination mount (empty = plain output) | no | Web-library destination enabling named output |
+| `JobSpec` | `naming` | `NamingOptions` | - | See 2.6 | yes | Radarr/Sonarr-style renaming configuration |
+| `JobSpec` | `collision_policy` | string | - | `"overwrite"`, `"skip"`, `"suffix"` (default `"suffix"`) | yes | Behavior when the target file name already exists |
+| `JobSpec` | `uploads` | list of string | - | Temporary upload paths under `<config_dir>/temp_uploads` | no | Removed when the job reaches a terminal state |
+| `JobRecord` | `id` | string | - | UUID assigned at enqueue | yes | Queue identifier |
+| `JobRecord` | `spec` | `JobSpec` | - | Full job specification | yes | Serialized with the record |
+| `JobRecord` | `status` | `JobStatus` | - | `"queued"`, `"running"`, `"completed"`, `"failed"`, `"cancelled"`, `"interrupted"` | yes | Lifecycle state (`interrupted` marks jobs running at server restart) |
+| `JobRecord` | `created_at` / `updated_at` | integer (`u64`) | s | Unix epoch seconds | yes | Timestamps |
+| `JobRecord` | `logs` | list of string | - | Bounded to `MAX_LOG_LINES` (500) per job | no | Live subprocess log tail |
+| `JobRecord` | `current_file` / `file_index` / `total_files` / `percent` | string / integer / integer / float | - | Progress mirrored from `TaskProgress` | no | Live progress fields |
+| `JobRecord` | `message` / `output_dir` | string (optional) | - | Terminal status message and resolved output folder | no | Outcome details |
+| `Preset` | `name` | string | - | Unique preset name | yes | Reusable named `JobSpec` |
+| `Preset` | `spec` | `JobSpec` | - | Full specification | yes | Re-run template |
+| `Preset` | `created_at` | integer (`u64`) | s | Unix epoch seconds | no | Creation timestamp |
+
+### 2.6 Web Naming Types: `NamingOptions`, `CollisionPolicy`, `DetectedMediaHints`, `NamingPreview`, `NamingFilePreview` (`src-tauri/src/web/naming.rs`)
+
+| Entity | Attribute | Type | Unit | Values / constraints | Required | Meaning |
+|---|---|---|---|---|---|---|
+| `NamingOptions` | `enabled` | boolean | - | `true` / `false` (default `true`) | yes | Auto-naming on; `false` preserves original file names |
+| `NamingOptions` | `media_kind` | string | - | `"movie"` (default) or `"series"` | yes | Folder/file layout family |
+| `NamingOptions` | `title` / `year` | string | - | Manual override; empty = use detected hints | no | Title/year overrides |
+| `NamingOptions` | `season` | integer (`u32`) | - | `>= 1` (default `1`) | yes | Fallback season for series files without season info |
+| `NamingOptions` | `keep_quality_tags` | boolean | - | `true` / `false` | yes | Keep resolution/codec/source tags in file names |
+| `NamingOptions` | `save_directly` | boolean | - | `true` / `false` | yes | Write directly into the category folder without a subfolder |
+| `CollisionPolicy` | - | enum | - | `"overwrite"`, `"skip"`, `"suffix"` | yes | Resolution when the target path exists |
+| `DetectedMediaHints` | `title`, `year`, `season`, `episode`, `quality_tags`, `media_kind`, `suggested_category` | string / optional / optional / optional / list / string / string | - | Deterministically extracted from release-style filenames (`"Anime"`, `"Movies"`, `"TV Shows"`) | yes | Naming inputs detected per file |
+| `NamingFilePreview` | `orig_path`, `orig_name`, `out_name`, `collision` | string / string / string / boolean | - | Per-file rename preview | yes | One previewed output file |
+| `NamingPreview` | `folder_path`, `folder_exists`, `files`, `collisions` | string / boolean / list / list | - | Folder of the first previewed file; existing target paths | yes | Full renamed layout for the wizard preview step |
+
 ---
 
 ## 3. Data Ownership
 
 - **User configuration (`config.json`)**: Owned by the local user across GUI (`save_settings`) and CLI (`syncforge-cli config` / `syncforge-cli opensubtitles config`). Persisted on disk; never stored inside the repository.
 - **Runtime execution state (`ApiInner`: `run_lock`, `active_task`, `repeat_state`, `METADATA_CACHE`)**: Owned exclusively in memory by the Rust backend process for the lifetime of the app or CLI run.
-- **Media files and `.syncforge-part-<uuid>.mkv` staging files**: Owned by the local filesystem; SyncForge only publishes a final `.mkv` atomically after `mkvmerge` succeeds and never deletes user source files.
+- **Web queue state (`JobQueue`: in-memory jobs, `jobs.json`, `presets.json`, `temp_uploads/`)**: Owned by the `syncforge-web` process under `SYNCFORGE_CONFIG_DIR` (default `/config` in Docker). Job history and presets are persisted atomically across restarts; temporary subtitle uploads are removed when their job reaches a terminal state.
+- **Media files and `.syncforge-part-<uuid>.mkv` staging files**: Owned by the local filesystem; SyncForge only publishes a final `.mkv` atomically after `mkvmerge` succeeds and never deletes user source files (the web surface may delete source-mount files only behind explicit user confirmation).
 
 ---
 
@@ -195,3 +288,10 @@ erDiagram
   ]
 }
 ```
+
+### 4.4 Web Server Persistence (`SYNCFORGE_CONFIG_DIR`)
+
+- **Root**: `SYNCFORGE_CONFIG_DIR` environment variable (default `/config`, the volume-mounted persistence directory of the Docker container). Holds the shared `config.json`, the web queue store, and temporary uploads.
+- **`jobs.json`**: Persisted `JobRecord` history (see 2.5), written atomically after every queue mutation. On startup, any `running` job is rewritten as `interrupted` with the message "Interrupted by server restart." and its staging artifacts are cleaned.
+- **`presets.json`**: Named, reusable `JobSpec` templates managed by `PresetStore` (see 2.5).
+- **`temp_uploads/`**: Server-side staging area for subtitle uploads submitted through the PWA; entries are deleted when the owning job reaches a terminal state.

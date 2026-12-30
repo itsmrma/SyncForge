@@ -9,6 +9,10 @@
     "web:build": "npm --prefix web run build",
     "test": "npm --prefix web test",
     "lint": "npm --prefix web run lint",
+    "mobile:dev": "npm --prefix web-mobile run dev",
+    "mobile:build": "npm --prefix web-mobile run build",
+    "mobile:lint": "npm --prefix web-mobile run lint",
+    "mobile:test": "npm --prefix web-mobile test",
     "docs:check": "node --test scripts/design-docs.test.mjs"
   }
 }

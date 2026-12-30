@@ -1,0 +1,906 @@
+/* ============================================================================
+   SyncForge Mobile — "Precision Media Foundry" (refined Variant A)
+   Carbon-slate industrial surfaces, laser-precise monospace readouts,
+   hairline boundaries, and signal accents. Zero emojis, zero pill buttons.
+   ========================================================================= */
+
+:root {
+  color-scheme: dark;
+
+  /* Tonal hierarchy: root -> chrome -> elevated -> recessed -> console */
+  --bg-root: #090c12;
+  --bg-chrome: #0d111a;
+  --bg-elevated: #0f141f;
+  --bg-recessed: #0b0f18;
+  --bg-console: #070a10;
+
+  /* 1px hairline boundaries (The Hairline Boundary Rule) */
+  --hairline: rgba(148, 163, 184, 0.14);
+  --hairline-strong: rgba(148, 163, 184, 0.22);
+  --hairline-focus: rgba(129, 140, 248, 0.35);
+
+  --text-primary: #f1f5f9;
+  --text-secondary: #94a3b8;
+  --text-muted: #64748b;
+
+  /* Signal accents */
+  --indigo: #6366f1;
+  --indigo-light: #818cf8;
+  --indigo-deep: #4f46e5;
+  --sky: #38bdf8; /* subtitles */
+  --emerald: #34d399; /* audio */
+  --amber: #f59e0b;
+  --rose: #f43f5e; /* stop / delete */
+
+  --radius-md: 8px;
+  --radius-sm: 4px;
+  --radius-lg: 12px;
+
+  --font-ui:
+    'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --font-mono: 'JetBrains Mono', 'SFMono-Regular', Consolas, monospace;
+
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+
+  --dock-height: 64px;
+}
+
+/* --- Reset ---------------------------------------------------------------- */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  height: 100%;
+}
+
+body {
+  background: var(--bg-root);
+  color: var(--text-primary);
+  font-family: var(--font-ui);
+  font-size: 0.92rem;
+  line-height: 1.6;
+  -webkit-font-smoothing: antialiased;
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+
+h1,
+h2,
+h3,
+p {
+  margin: 0;
+}
+
+h1,
+h2 {
+  text-wrap: balance;
+}
+
+p {
+  text-wrap: pretty;
+}
+
+img,
+svg {
+  display: block;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+}
+
+ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+/* Technical Monospace Rule: every machine-parsed value renders in mono with
+   tabular numerals (paths, IDs, codecs, percentages, ETA counters). */
+.mono,
+code,
+.path,
+.percent,
+.badge {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
+}
+
+.path {
+  font-size: 0.78rem;
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+
+/* --- Strict 3-row viewport grid -------------------------------------------
+   Header (row 1) and bottom navigation (row 3) are docked chrome that never
+   shift during vertical scroll; only <main> (row 2) scrolls.
+   -------------------------------------------------------------------------- */
+
+.shell {
+  height: 100dvh;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  overflow: hidden;
+  background: var(--bg-root);
+}
+
+/* --- Pinned header -------------------------------------------------------- */
+
+.app-header {
+  grid-row: 1;
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  padding: calc(var(--safe-top) + 10px) calc(16px + var(--safe-right)) 10px
+    calc(16px + var(--safe-left));
+  background: var(--bg-chrome);
+  border-bottom: 1px solid var(--hairline);
+}
+
+.app-header .brand-mark {
+  width: 30px;
+  height: 30px;
+  border-radius: var(--radius-sm);
+  flex-shrink: 0;
+}
+
+.app-header .brand-text {
+  min-width: 0;
+  flex: 1;
+}
+
+.app-header h1 {
+  font-size: 1.05rem;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+}
+
+.app-header .brand-subtitle {
+  font-size: 0.72rem;
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.app-header .header-actions {
+  display: flex;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+/* 2px hairline active-job progress bar flush along the header's bottom edge,
+   rendered only while a job is running. */
+.header-progress {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 2px;
+  background: rgba(99, 102, 241, 0.18);
+  overflow: hidden;
+}
+
+.header-progress-fill {
+  height: 100%;
+  background: linear-gradient(90deg, var(--sky) 0%, var(--indigo) 100%);
+  transition: width 240ms ease-out;
+}
+
+@starting-style {
+  .header-progress {
+    opacity: 0;
+  }
+}
+
+/* --- Scrollable workspace -------------------------------------------------- */
+
+.workspace {
+  grid-row: 2;
+  min-width: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scroll-padding-bottom: calc(var(--dock-height) + var(--safe-bottom) + 16px);
+  padding: 16px calc(16px + var(--safe-right)) 24px calc(16px + var(--safe-left));
+  container-type: inline-size;
+}
+
+.workspace > * {
+  min-width: 0;
+}
+
+.view-title {
+  font-size: 1.15rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  margin-bottom: 4px;
+}
+
+.view-desc {
+  color: var(--text-secondary);
+  font-size: 0.85rem;
+  margin-bottom: 16px;
+}
+
+.section-label {
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-secondary);
+  margin: 20px 0 8px;
+}
+
+/* --- Module cards (studio patchbay ergonomics) ------------------------------ */
+
+.module-list {
+  display: grid;
+  gap: 8px;
+}
+
+.card {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  min-width: 0;
+  padding: 12px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-md);
+}
+
+.card-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
+  border-radius: var(--radius-sm);
+  background: rgba(99, 102, 241, 0.12);
+  border: 1px solid var(--hairline-focus);
+  color: var(--indigo-light);
+  flex-shrink: 0;
+}
+
+.card-icon.audio {
+  background: rgba(52, 211, 153, 0.1);
+  border-color: rgba(52, 211, 153, 0.3);
+  color: var(--emerald);
+}
+
+.card-icon.subs {
+  background: rgba(56, 189, 248, 0.1);
+  border-color: rgba(56, 189, 248, 0.3);
+  color: var(--sky);
+}
+
+.card-body {
+  min-width: 0;
+  flex: 1;
+}
+
+.card-body strong {
+  display: block;
+  font-size: 0.92rem;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  line-height: 1.35;
+}
+
+.card-body p {
+  margin-top: 4px;
+  font-size: 0.8rem;
+  color: var(--text-secondary);
+  line-height: 1.45;
+}
+
+.card-actions {
+  display: flex;
+  flex-shrink: 0;
+  align-self: center;
+}
+
+/* Container query: widen the module grid once the workspace grows. */
+@container (min-width: 560px) {
+  .module-list {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+/* --- Buttons --------------------------------------------------------------- */
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 8px 16px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-md);
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+  font-size: 0.88rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    border-color 140ms ease,
+    background-color 140ms ease;
+}
+
+.btn:hover {
+  border-color: var(--hairline-focus);
+}
+
+.btn:focus-visible {
+  outline: 2px solid var(--indigo-light);
+  outline-offset: 2px;
+}
+
+.btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* Primary execution trigger: indigo gradient, never decorative. */
+.btn-primary {
+  background: linear-gradient(135deg, var(--indigo) 0%, var(--indigo-deep) 100%);
+  border-color: var(--hairline-focus);
+  color: #ffffff;
+}
+
+.btn-primary:hover {
+  background: linear-gradient(135deg, var(--indigo-light) 0%, var(--indigo) 100%);
+  border-color: var(--indigo-light);
+}
+
+/* Emergency stop / destructive delete. */
+.btn-danger {
+  background: var(--rose);
+  border-color: rgba(244, 63, 94, 0.5);
+  color: #ffffff;
+}
+
+.btn-ghost {
+  background: transparent;
+  border-color: transparent;
+  color: var(--text-secondary);
+}
+
+.btn-ghost:hover {
+  color: var(--text-primary);
+  border-color: var(--hairline);
+}
+
+.btn-block {
+  width: 100%;
+}
+
+/* --- Inputs (Recessed Field Rule: sockets inside parent surfaces) ---------- */
+
+.field {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+
+.field-label {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.input {
+  width: 100%;
+  min-width: 0;
+  min-height: 40px;
+  padding: 10px 14px;
+  background: var(--bg-recessed);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-md);
+  color: var(--text-primary);
+  font-family: var(--font-ui);
+  font-size: 0.92rem;
+}
+
+.input.mono {
+  font-family: var(--font-mono);
+  font-size: 0.82rem;
+}
+
+.input::placeholder {
+  color: var(--text-muted);
+}
+
+.input:focus-visible {
+  outline: 2px solid var(--indigo);
+  outline-offset: 1px;
+  border-color: var(--hairline-focus);
+}
+
+.field-error {
+  color: var(--rose);
+  font-size: 0.78rem;
+}
+
+.field-hint {
+  color: var(--text-muted);
+  font-size: 0.75rem;
+}
+
+/* --- Pinned 4-tab bottom navigation ---------------------------------------- */
+
+.dock {
+  grid-row: 3;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  min-width: 0;
+  background: var(--bg-chrome);
+  border-top: 1px solid var(--hairline);
+  padding: 6px calc(8px + var(--safe-right)) calc(6px + var(--safe-bottom))
+    calc(8px + var(--safe-left));
+}
+
+.dock-btn {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  min-width: 0;
+  min-height: 52px;
+  padding: 6px 4px;
+  border: none;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  transition: color 140ms ease, background-color 140ms ease;
+}
+
+.dock-btn .dock-label {
+  font-size: 0.66rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.dock-btn[aria-current='page'] {
+  color: var(--indigo-light);
+  background: rgba(99, 102, 241, 0.1);
+}
+
+.dock-btn:focus-visible {
+  outline: 2px solid var(--indigo-light);
+  outline-offset: -2px;
+}
+
+/* Compact rectangular numeric count badge — no pulsing pills. */
+.badge {
+  position: absolute;
+  top: 4px;
+  right: calc(50% - 22px);
+  min-width: 18px;
+  padding: 1px 5px;
+  border-radius: var(--radius-sm);
+  background: var(--indigo);
+  border: 1px solid var(--hairline-focus);
+  color: #ffffff;
+  font-size: 0.64rem;
+  font-weight: 700;
+  line-height: 1.2;
+  text-align: center;
+}
+
+/* --- Wizard (3-step flow) --------------------------------------------------- */
+
+.wizard {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  height: 100dvh;
+  background: var(--bg-root);
+}
+
+.wizard-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: calc(var(--safe-top) + 10px) 16px 10px;
+  background: var(--bg-chrome);
+  border-bottom: 1px solid var(--hairline);
+}
+
+.wizard-head h2 {
+  flex: 1;
+  min-width: 0;
+  font-size: 1rem;
+  font-weight: 700;
+}
+
+.wizard-steps {
+  display: flex;
+  gap: 8px;
+}
+
+.wizard-step-dot {
+  width: 24px;
+  height: 4px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-recessed);
+  border: 1px solid var(--hairline);
+}
+
+.wizard-step-dot.done {
+  background: var(--emerald);
+  border-color: transparent;
+}
+
+.wizard-step-dot.current {
+  background: var(--indigo);
+  border-color: transparent;
+}
+
+.wizard-body {
+  min-width: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 16px;
+  scroll-padding-bottom: 96px;
+}
+
+.wizard-foot {
+  display: flex;
+  gap: 8px;
+  padding: 12px 16px calc(12px + var(--safe-bottom));
+  background: var(--bg-chrome);
+  border-top: 1px solid var(--hairline);
+}
+
+.wizard-foot .btn {
+  flex: 1;
+}
+
+/* --- Queue ------------------------------------------------------------------ */
+
+.job-list {
+  display: grid;
+  gap: 8px;
+}
+
+.job-row {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  padding: 12px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-md);
+}
+
+.job-row-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.job-row-head strong {
+  flex: 1;
+  min-width: 0;
+  font-size: 0.88rem;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.job-meta {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.75rem;
+  color: var(--text-secondary);
+}
+
+.percent {
+  color: var(--text-primary);
+}
+
+/* Status chips: compact monospace labels with matching tint + hairline. */
+.chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: var(--radius-sm);
+  font-family: var(--font-mono);
+  font-size: 0.66rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  border: 1px solid var(--hairline);
+  color: var(--text-secondary);
+  background: var(--bg-recessed);
+  flex-shrink: 0;
+}
+
+.chip-running {
+  color: var(--sky);
+  border-color: rgba(56, 189, 248, 0.35);
+  background: rgba(56, 189, 248, 0.08);
+}
+
+.chip-queued {
+  color: var(--amber);
+  border-color: rgba(245, 158, 11, 0.35);
+  background: rgba(245, 158, 11, 0.08);
+}
+
+.chip-completed {
+  color: var(--emerald);
+  border-color: rgba(52, 211, 153, 0.35);
+  background: rgba(52, 211, 153, 0.08);
+}
+
+.chip-failed {
+  color: var(--rose);
+  border-color: rgba(244, 63, 94, 0.35);
+  background: rgba(244, 63, 94, 0.08);
+}
+
+/* Thin live progress rail inside a running job row. */
+.job-progress {
+  height: 3px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-recessed);
+  overflow: hidden;
+}
+
+.job-progress-fill {
+  height: 100%;
+  background: linear-gradient(90deg, var(--sky) 0%, var(--indigo) 100%);
+}
+
+/* --- Console / preview surfaces (preserved dark terminal) ------------------- */
+
+.console {
+  background: var(--bg-console);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-md);
+  padding: 10px 12px;
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  line-height: 1.55;
+  color: var(--text-secondary);
+  overflow-x: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* --- Settings ---------------------------------------------------------------- */
+
+.settings-list {
+  display: grid;
+  gap: 8px;
+}
+
+.settings-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-width: 0;
+  padding: 12px 14px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-md);
+}
+
+.settings-row .row-label {
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.settings-row .row-value {
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  color: var(--text-secondary);
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
+/* --- Login ------------------------------------------------------------------ */
+
+.login-screen {
+  height: 100dvh;
+  display: grid;
+  place-items: center;
+  padding: calc(24px + var(--safe-top)) calc(20px + var(--safe-right))
+    calc(24px + var(--safe-bottom)) calc(20px + var(--safe-left));
+  background:
+    radial-gradient(600px 320px at 50% -10%, rgba(99, 102, 241, 0.12), transparent 70%),
+    var(--bg-root);
+  overflow-y: auto;
+}
+
+.login-card {
+  width: 100%;
+  max-width: 380px;
+  min-width: 0;
+  display: grid;
+  gap: 16px;
+  padding: 24px 20px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-lg);
+}
+
+@starting-style {
+  .login-card {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+.login-card {
+  transition: opacity 200ms ease, transform 200ms ease;
+}
+
+.login-brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.login-brand img {
+  width: 40px;
+  height: 40px;
+  border-radius: var(--radius-sm);
+}
+
+.login-brand h1 {
+  font-size: 1.25rem;
+  font-weight: 800;
+  letter-spacing: -0.025em;
+}
+
+.login-copy {
+  color: var(--text-secondary);
+  font-size: 0.85rem;
+}
+
+/* --- Placeholder views ------------------------------------------------------ */
+
+.placeholder {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+  min-width: 0;
+  padding: 24px 16px;
+  background: var(--bg-elevated);
+  border: 1px dashed var(--hairline-strong);
+  border-radius: var(--radius-md);
+  color: var(--text-secondary);
+}
+
+.placeholder .placeholder-icon {
+  color: var(--text-muted);
+}
+
+/* --- Native <dialog> -------------------------------------------------------- */
+
+dialog {
+  width: min(92vw, 480px);
+  max-width: none;
+  margin: auto;
+  padding: 16px;
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+  border: 1px solid var(--hairline-strong);
+  border-radius: var(--radius-lg);
+  overscroll-behavior: contain;
+}
+
+dialog::backdrop {
+  background: rgba(4, 6, 10, 0.72);
+  overscroll-behavior: contain;
+}
+
+@starting-style {
+  dialog:modal {
+    opacity: 0;
+    transform: translateY(12px) scale(0.98);
+  }
+}
+
+dialog:modal {
+  transition: opacity 180ms ease, transform 180ms ease;
+}
+
+dialog .dialog-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+dialog .dialog-head h2 {
+  font-size: 1rem;
+  font-weight: 700;
+}
+
+/* --- Touch targets ---------------------------------------------------------- */
+
+@media (pointer: coarse) {
+  .btn {
+    min-height: 44px;
+    padding: 10px 18px;
+  }
+
+  .input {
+    min-height: 44px;
+  }
+
+  .dock-btn {
+    min-height: 56px;
+  }
+
+  .icon-btn {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
+
+.icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-md);
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.icon-btn:focus-visible {
+  outline: 2px solid var(--indigo-light);
+  outline-offset: 2px;
+}
+
+/* --- Reduced motion ---------------------------------------------------------- */
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

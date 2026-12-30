@@ -18,6 +18,8 @@
 | 6 | Portable Tools & Auto-Updates | Portable binary discovery, live tool badges, signed HTTPS updater with `InstallReservation` | 3, 4 | Maintainer | Completed |
 | 7 | Structured Project Design | `design/v1/` documentation suite, `AGENTS.md` two-way loop, PR template, `npm run docs:check` | 1..6 | Maintainer | In Progress |
 | 8 | Ongoing Feature Increments | Future changes following `OQ -> REQ -> ADR -> CTR -> SWD -> Code -> PLAN` | 7 | Team / AI Agents | Planned |
+| 9 | UI Simplification & Full-Screen Settings | Grouped sidebar, simplified module workspace, full-screen two-pane `SettingsView` | 3 | Maintainer | Completed |
+| 10 | Self-Hosted Docker Mobile Web Surface | `syncforge-web` (Cargo `web` feature), `web-mobile/` PWA, mount sandbox, Radarr/Sonarr naming, sequential job queue, optional password auth, Docker packaging | 1..6 | Maintainer | Completed |
 
 ---
 
@@ -83,3 +85,10 @@
 - **Code:** `web/src/App.jsx`, `web/src/components/Sidebar.jsx`, `web/src/components/SettingsView.jsx`, `web/src/components/settings/*`, `DESIGN.md`
 - **Requirements:** FR-08, FR-09, FR-14, QR-05
 - **Done when:** `cd web && npm run lint && npm run build && npm test` and `npm run docs:check` pass green.
+
+## 10. Self-Hosted Docker Mobile-First Web Surface
+
+- Headless `syncforge-web` binary behind the additive Cargo `web` feature (axum + tokio, no WebView), reusing the shared `Api` through the non-interactive `WebJobBridge`: sandboxed mount roots with traversal/symlink rejection and confirmation-gated source cleanup, Radarr/Sonarr naming previews with `overwrite`/`skip`/`suffix` collision policies, a sequential persisted `JobQueue` (`jobs.json`, `presets.json` under `SYNCFORGE_CONFIG_DIR`, restart-marked `interrupted` jobs) that preserves the ADR-0006 `run_lock` single-task invariant, optional HMAC-SHA256 session-cookie password auth, and a JSON REST + WebSocket API. The `web-mobile/` PWA (Variant A "Precision Media Foundry" shell, three-step workflow wizard, Files/Modules/Queue/Settings tabs, installable manifest + service worker) is the mobile-first frontend, packaged with a multi-stage `Dockerfile`, `docker-compose.yml`, and a `PUID`/`PGID`/`UMASK` privilege-dropping entrypoint with an `/api/health` healthcheck.
+- **Code:** `src-tauri/src/web/{mod,routes,queue,sandbox,naming,auth,bridge,inspect}.rs`, `src-tauri/src/bin/syncforge-web.rs`, `web-mobile/src/*`, `web-mobile/public/*`, `Dockerfile`, `docker-compose.yml`, `docker/entrypoint.sh`, `design/v1/adr/ADR-0007.md`
+- **Requirements:** FR-15, FR-16, FR-17, FR-18, QR-06 · **Contracts:** C-13, C-14, C-15, C-16
+- **Done when:** `cargo test --workspace` passes the web queue, sandbox, naming, auth, and routes tests; `cargo build --release --no-default-features --features web --bin syncforge-web` builds without GUI system packages; `cd web-mobile && npm run lint && npm run build && npm test` passes the Playwright mobile suite; `docker build` and `docker compose up` serve the PWA with a healthy `/api/health`; `npm run docs:check` passes green.

@@ -17,6 +17,7 @@
 | [REQ.7.5](02-requirements.md#7-open-points-for-the-design) | How do GUI and CLI share persistent settings and OpenSubtitles credentials consistently across OSes? | [ADR-0005](adr/ADR-0005.md) |
 | [REQ.7.6](02-requirements.md#7-open-points-for-the-design) | How is mutual exclusion guaranteed between media processing tasks and signed application update installation? | [ADR-0006](adr/ADR-0006.md) |
 | [REQ.7.7](02-requirements.md#7-open-points-for-the-design) | How are external CLI subprocesses terminated cleanly on cancellation across Windows, macOS, and Linux? | No ADR |
+| [REQ.7.8](02-requirements.md#7-open-points-for-the-design) | How does the self-hosted Docker mobile web surface reuse the single-task shared backend from phone browsers while keeping filesystem access sandboxed, job execution sequential and persisted, and authentication optional and single-user? | [ADR-0007](adr/ADR-0007.md) |
 
 ---
 
@@ -99,3 +100,15 @@
 *How are external CLI subprocesses terminated cleanly on cancellation across Windows, macOS, and Linux?*
 
 **Why it does not need an ADR.** There is a single standard OS mechanism on each platform encapsulated locally inside `src-tauri/src/core/processes.rs`: Unix uses `setsid()` + `killpg` (`SIGTERM` followed by `SIGKILL` after grace period), and Windows uses `CREATE_NEW_PROCESS_GROUP` + `taskkill /F /T`. Changing this implementation is local to one module and affects no interfaces.
+
+---
+
+## 8. Self-Hosted Docker Mobile-First Web Surface
+
+**Open point:** REQ.7.8 · **From:** FR-15, FR-16, FR-17, FR-18, QR-06
+
+*How does the self-hosted Docker mobile web surface reuse the single-task shared backend from phone browsers while keeping filesystem access sandboxed, job execution sequential and persisted, and authentication optional and single-user?*
+
+**Why it needs a decision.** The third surface must run headless in a Docker container without WebView libraries, reuse the exact same `Api` orchestration as the GUI and CLI, confine phone-driven file browsing to operator-configured mount roots, batch jobs from possibly-disconnected phones without violating the single-task invariant, and stay single-user with only optional password protection. These choices shape the Cargo feature layout, the HTTP/WebSocket contract, the queue persistence format, and the container image.
+
+**Answered by:** [ADR-0007](adr/ADR-0007.md)

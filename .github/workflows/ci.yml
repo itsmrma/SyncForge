@@ -54,6 +54,55 @@ jobs:
         working-directory: web
         run: npm test
 
+  web-mobile:
+    name: Mobile Frontend Checks
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web-mobile/package-lock.json
+
+      - name: Lint mobile PWA (oxlint)
+        working-directory: web-mobile
+        run: npm ci && npm run lint
+
+      - name: Build mobile PWA bundle (Vite)
+        working-directory: web-mobile
+        run: npm run build
+
+      - name: Install Playwright browsers
+        working-directory: web-mobile
+        run: npx playwright install --with-deps --only-shell chromium
+
+      - name: Run mobile PWA tests (Playwright)
+        working-directory: web-mobile
+        run: npm test
+
+  web-backend:
+    name: Headless Web Backend Checks
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Rust Cache
+        uses: Swatinem/rust-cache@v2
+
+      - name: Build headless syncforge-web (no GUI features)
+        run: cargo build --release --no-default-features --features web --bin syncforge-web
+
+      - name: Run web backend unit and integration tests
+        run: cargo test --no-default-features --features web --lib --test web_integration
+
   rust-backend:
     name: Rust Backend Checks
     runs-on: ubuntu-22.04
@@ -99,3 +148,42 @@ jobs:
         run: |
           cargo test --manifest-path vendor/glib/Cargo.toml --release --test security_regressions
           cargo test --manifest-path vendor/glib/Cargo.toml --release --lib subclass::boxed::test::
+
+  docker-smoke:
+    name: Docker Image Smoke Test
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Build Docker image
+        run: docker build -t syncforge:smoke .
+
+      - name: Start container
+        run: docker run -d --name syncforge-smoke -p 127.0.0.1:8080:8080 syncforge:smoke
+
+      - name: Wait for /api/health
+        run: |
+          for attempt in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8080/api/health > /dev/null; then
+              echo "Health endpoint reachable"
+              exit 0
+            fi
+            sleep 2
+          done
+          docker logs syncforge-smoke
+          echo "Health endpoint never became reachable" >&2
+          exit 1
+
+      - name: Verify bundled media tools
+        run: |
+          docker exec syncforge-smoke sh -c '
+            for tool in mkvmerge mkvextract mkvpropedit ffmpeg ffsubsync; do
+              command -v "$tool" > /dev/null || { echo "Missing bundled tool: $tool" >&2; exit 1; }
+            done
+            echo "All bundled tools present"
+          '
+
+      - name: Cleanup
+        if: always()
+        run: docker rm -f syncforge-smoke
