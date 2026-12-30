@@ -4,6 +4,7 @@
 //! increments. Only the placeholder exists so the crate compiles with
 //! `--features web`.
 
+pub mod inspect;
 pub mod naming;
 pub mod sandbox;
 
