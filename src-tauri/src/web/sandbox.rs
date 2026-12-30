@@ -150,30 +150,24 @@ pub struct FsListResponse {
     pub entries: Vec<FsEntry>,
 }
 
-/// Canonicalizes `path`, tolerating non-existent trailing components by
-/// resolving the nearest existing ancestor and re-joining the tail.
-fn canonicalize_with_missing_tail(path: &Path) -> Result<PathBuf, String> {
+/// Canonicalizes `path` within `canon_roots`, tolerating non-existent
+/// trailing components by resolving the nearest existing ancestor and
+/// re-joining the tail.
+///
+/// The resolved ancestor is verified to stay inside `canon_roots` before any
+/// directory inspection occurs. If the first missing component exists in that
+/// ancestor as a symlink (i.e. a dangling or broken symlink), it is rejected
+/// outright so an unresolved link can never be smuggled past the containment
+/// check.
+fn canonicalize_with_missing_tail(
+    path: &Path,
+    canon_roots: &[PathBuf],
+) -> Result<PathBuf, String> {
     let mut missing: Vec<OsString> = Vec::new();
     let mut cur = path.to_path_buf();
-    loop {
+    let canon = loop {
         if let Ok(canon) = fs::canonicalize(&cur) {
-            let mut out = canon;
-            for comp in missing.iter().rev() {
-                out.push(comp);
-            }
-            return Ok(out);
-        }
-        // A path component that exists but is a symlink failed to
-        // canonicalize, so it is dangling (or broken). Re-joining it onto the
-        // missing tail would smuggle an unresolved link — and a potential
-        // escape — past the containment check, so reject it outright.
-        if let Ok(md) = fs::symlink_metadata(&cur) {
-            if md.file_type().is_symlink() {
-                return Err(format!(
-                    "broken or escaping symlink: {}",
-                    cur.display()
-                ));
-            }
+            break canon;
         }
         let last = cur
             .components()
@@ -185,7 +179,33 @@ fn canonicalize_with_missing_tail(path: &Path) -> Result<PathBuf, String> {
         if let Some(l) = last {
             missing.push(l);
         }
+    };
+    if !is_inside(&canon, canon_roots) {
+        return Err(format!(
+            "path is outside the allowed mount roots: {}",
+            path.display()
+        ));
     }
+    if let Some(first_missing) = missing.last() {
+        if let Ok(entries) = fs::read_dir(&canon) {
+            for entry in entries.flatten() {
+                if entry.file_name() == *first_missing {
+                    if entry.file_type().is_ok_and(|ft| ft.is_symlink()) {
+                        return Err(format!(
+                            "broken or escaping symlink: {}",
+                            canon.join(first_missing).display()
+                        ));
+                    }
+                    break;
+                }
+            }
+        }
+    }
+    let mut out = canon;
+    for comp in missing.iter().rev() {
+        out.push(comp);
+    }
+    Ok(out)
 }
 
 fn canonical_roots(roots: &[&MountRoot]) -> Vec<PathBuf> {
@@ -220,14 +240,8 @@ pub fn resolve_in_roots(path: &Path, roots: &[&MountRoot]) -> Result<PathBuf, St
             .map_err(|e| format!("cannot resolve current directory: {}", e))?
             .join(path)
     };
-    let canonical = canonicalize_with_missing_tail(&abs)?;
     let canon_roots = canonical_roots(roots);
-    if !is_inside(&canonical, &canon_roots) {
-        return Err(format!(
-            "path is outside the allowed mount roots: {}",
-            path.display()
-        ));
-    }
+    let canonical = canonicalize_with_missing_tail(&abs, &canon_roots)?;
     Ok(canonical)
 }
 
@@ -438,7 +452,9 @@ fn collect_dir_aggregate(dir: &Path, roots: &[&MountRoot], agg: &mut DirAgg) {
 /// failures are tolerated, and non-MKV files never fail the listing.
 pub fn list_directory(cfg: &WebConfig, target: &Path) -> Result<FsListResponse, String> {
     let roots = cfg.all_roots();
-    let resolved = canonicalize_with_missing_tail(&resolve_target(target, &roots)?)?;
+    let target_resolved = resolve_target(target, &roots)?;
+    let resolved = fs::canonicalize(&target_resolved)
+        .map_err(|e| format!("cannot read {}: {}", target.display(), e))?;
     let meta = fs::metadata(&resolved)
         .map_err(|e| format!("cannot read {}: {}", resolved.display(), e))?;
     if !meta.is_dir() {
