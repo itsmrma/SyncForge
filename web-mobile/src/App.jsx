@@ -1,8 +1,12 @@
-import { useCallback, useEffect, useState } from 'react';
-import modules, { MANAGE_META_IDS, SYNC_MERGE_IDS } from './modules.js';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Icon } from './icons.jsx';
 import { api } from './api.js';
 import { runViewTransition } from './dialogHelpers.js';
+import { FilesTab } from './components/FilesTab.jsx';
+import { ModulesTab } from './components/ModulesTab.jsx';
+import QueueTab from './components/QueueTab.jsx';
+import SettingsTab from './components/SettingsTab.jsx';
+import WorkflowWizard from './components/WorkflowWizard.jsx';
 import LoginView from './components/LoginView.jsx';
 
 const TABS = [
@@ -14,211 +18,8 @@ const TABS = [
 
 const TERMINAL_STATUSES = new Set(['completed', 'failed', 'cancelled', 'interrupted']);
 
-const getModuleById = (id) => modules.find((mod) => mod.id === id) ?? null;
-
 function isActive(job) {
   return job && !TERMINAL_STATUSES.has(job.status);
-}
-
-function statusChipClass(status) {
-  switch (status) {
-    case 'running':
-      return 'chip chip-running';
-    case 'queued':
-      return 'chip chip-queued';
-    case 'completed':
-      return 'chip chip-completed';
-    case 'failed':
-      return 'chip chip-failed';
-    default:
-      return 'chip';
-  }
-}
-
-function ModuleCard({ mod, onLaunch }) {
-  return (
-    <li className="card">
-      <span className="card-icon">
-        <Icon name={mod.icon} size={20} />
-      </span>
-      <div className="card-body">
-        <strong>{mod.title}</strong>
-        <p>{mod.desc}</p>
-      </div>
-      <div className="card-actions">
-        <button type="button" className="btn" onClick={() => onLaunch(mod)}>
-          Launch
-        </button>
-      </div>
-    </li>
-  );
-}
-
-function ModuleGroup({ title, ids, onLaunch }) {
-  return (
-    <section>
-      <h2 className="section-label">{title}</h2>
-      <ul className="module-list">
-        {ids.map((id) => {
-          const mod = getModuleById(id);
-          return mod ? <ModuleCard key={mod.id} mod={mod} onLaunch={onLaunch} /> : null;
-        })}
-      </ul>
-    </section>
-  );
-}
-
-function ModulesTab({ onLaunch }) {
-  return (
-    <div>
-      <h1 className="view-title">Processing Modules</h1>
-      <p className="view-desc">
-        Pick a module to open the guided three-step wizard for your media
-        workspace.
-      </p>
-      <ModuleGroup title="Manage & Metadata" ids={MANAGE_META_IDS} onLaunch={onLaunch} />
-      <ModuleGroup title="Sync & Merge" ids={SYNC_MERGE_IDS} onLaunch={onLaunch} />
-    </div>
-  );
-}
-
-function FilesTab() {
-  return (
-    <div>
-      <h1 className="view-title">Files</h1>
-      <p className="view-desc">Browse mounted media folders.</p>
-      <div className="placeholder">
-        <span className="placeholder-icon">
-          <Icon name="folder" size={28} />
-        </span>
-        <strong>File browser coming soon</strong>
-        <span>Mount browsing and batch selection land with the Files tab build.</span>
-      </div>
-    </div>
-  );
-}
-
-function QueueTab({ jobs, activeCount, onCancel }) {
-  return (
-    <div>
-      <h1 className="view-title">Queue</h1>
-      <p className="view-desc">
-        {activeCount > 0
-          ? `${activeCount} job${activeCount === 1 ? '' : 's'} active or queued.`
-          : 'No active jobs. Launch a module to fill the queue.'}
-      </p>
-      {jobs.length === 0 ? (
-        <div className="placeholder">
-          <span className="placeholder-icon">
-            <Icon name="sync" size={28} />
-          </span>
-          <strong>Queue is empty</strong>
-          <span>Submitted jobs and their live progress will appear here.</span>
-        </div>
-      ) : (
-        <ul className="job-list">
-          {jobs.map((job) => {
-            const running = job.status === 'running';
-            const percent = Math.max(0, Math.min(100, Math.round(job.percent ?? 0)));
-            return (
-              <li key={job.id} className="job-row">
-                <div className="job-row-head">
-                  <strong>{getModuleById(job.spec?.module)?.title ?? job.spec?.module ?? 'Job'}</strong>
-                  <span className={statusChipClass(job.status)}>{job.status}</span>
-                </div>
-                {job.currentFile ? <span className="path">{job.currentFile}</span> : null}
-                {running || (job.totalFiles ?? 0) > 0 ? (
-                  <div className="job-progress" aria-hidden="true">
-                    <div className="job-progress-fill" style={{ width: `${percent}%` }} />
-                  </div>
-                ) : null}
-                <div className="job-meta">
-                  <span className="mono">
-                    {job.totalFiles > 0
-                      ? `${job.fileIndex ?? 0}/${job.totalFiles}`
-                      : new Date(job.createdAt ?? 0).toLocaleTimeString()}
-                  </span>
-                  <span className="percent">{percent}%</span>
-                </div>
-                {isActive(job) ? (
-                  <button type="button" className="btn btn-danger" onClick={() => onCancel(job)}>
-                    <Icon name="close" size={16} />
-                    Stop
-                  </button>
-                ) : null}
-              </li>
-            );
-          })}
-        </ul>
-      )}
-    </div>
-  );
-}
-
-function SettingsTab({ health, eventStatus }) {
-  return (
-    <div>
-      <h1 className="view-title">Settings</h1>
-      <p className="view-desc">Backend connection and live status.</p>
-      <div className="settings-list">
-        <div className="settings-row">
-          <span className="row-label">Backend</span>
-          <span className="row-value">{health ? `v${health.version}` : 'unreachable'}</span>
-        </div>
-        <div className="settings-row">
-          <span className="row-label">Event stream</span>
-          <span className="row-value">{eventStatus}</span>
-        </div>
-      </div>
-      <p className="section-label">Note</p>
-      <div className="placeholder">
-        <span className="placeholder-icon">
-          <Icon name="settings" size={28} />
-        </span>
-        <strong>Full settings coming soon</strong>
-        <span>General, audio, and integration preferences land with the Settings tab build.</span>
-      </div>
-    </div>
-  );
-}
-
-function WizardPlaceholder({ launch, onClose }) {
-  const mod = getModuleById(launch.initialModule);
-  return (
-    <div className="wizard" role="region" aria-label="Workflow wizard">
-      <header className="wizard-head">
-        <button type="button" className="icon-btn" onClick={onClose} aria-label="Close wizard">
-          <Icon name="close" size={20} />
-        </button>
-        <h2>{mod ? mod.title : 'Workflow'}</h2>
-        <div className="wizard-steps" aria-hidden="true">
-          <span className="wizard-step-dot current" />
-          <span className="wizard-step-dot" />
-          <span className="wizard-step-dot" />
-        </div>
-      </header>
-      <div className="wizard-body">
-        <div className="placeholder">
-          <span className="placeholder-icon">
-            <Icon name={mod ? mod.icon : 'tune'} size={28} />
-          </span>
-          <strong>Wizard coming soon</strong>
-          <span>
-            The three-step guided flow for{' '}
-            {mod ? mod.title : 'this module'} will open here.
-          </span>
-        </div>
-      </div>
-      <footer className="wizard-foot">
-        <button type="button" className="btn" onClick={onClose}>
-          Cancel
-        </button>
-        <button type="button" className="btn btn-primary" disabled>
-          Launch
-        </button>
-      </footer>
-    </div>
-  );
 }
 
 export default function App() {
@@ -228,8 +29,10 @@ export default function App() {
   const [jobs, setJobs] = useState([]);
   const [auth, setAuth] = useState({ loading: true, required: false, authenticated: false });
   const [health, setHealth] = useState(null);
-  const [eventStatus, setEventStatus] = useState('connecting');
+  const [mountRoots, setMountRoots] = useState([]);
   const [mountLabel, setMountLabel] = useState('');
+  const [settings, setSettings] = useState(null);
+  const [presets, setPresets] = useState([]);
 
   // --- auth bootstrap -------------------------------------------------------
   useEffect(() => {
@@ -255,7 +58,18 @@ export default function App() {
 
   const authed = auth.authenticated;
 
-  // --- health + mounts (context subtitle) -----------------------------------
+  // --- health, mounts, settings, and presets ---------------------------------
+  const reloadPresets = useCallback(() => {
+    return api
+      .listPresets()
+      .then((result) => {
+        setPresets(Array.isArray(result) ? result : []);
+      })
+      .catch(() => {
+        setPresets([]);
+      });
+  }, []);
+
   useEffect(() => {
     if (!authed) return undefined;
     let active = true;
@@ -271,16 +85,30 @@ export default function App() {
       .mounts()
       .then((result) => {
         if (!active) return;
-        const first = Array.isArray(result.mounts) ? result.mounts[0] : null;
-        setMountLabel(first ? String(first.label ?? first.name ?? '') : '');
+        const list = Array.isArray(result?.mounts) ? result.mounts : [];
+        setMountRoots(list);
+        const firstSource = list.find((root) => root.kind === 'source') ?? list[0] ?? null;
+        setMountLabel(firstSource ? String(firstSource.label ?? firstSource.name ?? '') : '');
       })
       .catch(() => {
-        if (active) setMountLabel('');
+        if (active) {
+          setMountRoots([]);
+          setMountLabel('');
+        }
       });
+    api
+      .getSettings()
+      .then((result) => {
+        if (active && result && typeof result === 'object') setSettings(result);
+      })
+      .catch(() => {
+        if (active) setSettings(null);
+      });
+    reloadPresets();
     return () => {
       active = false;
     };
-  }, [authed]);
+  }, [authed, reloadPresets]);
 
   // --- live job state over WebSocket with REST polling fallback --------------
   useEffect(() => {
@@ -318,13 +146,29 @@ export default function App() {
           break;
       }
     };
-    return api.connectEvents(handleEvent, setEventStatus);
+    return api.connectEvents(handleEvent);
   }, [authed]);
 
-  const activeCount = jobs.filter(isActive).length;
-  const activeJob = jobs.find((job) => job.status === 'running') ?? null;
+  // Job records enriched with the derived source path and whether that path
+  // lives inside a mounted source root (gates the Delete source action).
+  const enrichedJobs = useMemo(() => {
+    const sourceRoots = mountRoots.filter((root) => root.kind === 'source');
+    return jobs.map((job) => {
+      const sourcePath = String(job?.spec?.video ?? '');
+      const inMount =
+        sourcePath !== '' &&
+        sourceRoots.some((root) => {
+          const rootPath = String(root.path ?? '').replace(/\/+$/, '');
+          return rootPath !== '' && sourcePath.startsWith(`${rootPath}/`);
+        });
+      return { ...job, sourcePath, sourceInMount: inMount };
+    });
+  }, [jobs, mountRoots]);
+
+  const activeCount = enrichedJobs.filter(isActive).length;
+  const activeJob = enrichedJobs.find((job) => job.status === 'running') ?? null;
   const showProgress = activeJob !== null;
-  const headerPercent = activeJob ? Math.max(0, Math.min(100, activeJob.percent ?? 0)) : 0;
+  const headerPercent = activeJob ? Math.max(0, Math.min(100, activeJob.percent ?? 0)) : null;
 
   const switchTab = useCallback(
     (next) => {
@@ -334,12 +178,91 @@ export default function App() {
     [tab],
   );
 
-  const launchModule = useCallback((mod) => {
-    setWizardLaunch({ sourceItem: mod.id, initialModule: mod.id, initialPreset: null });
+  const openWizard = useCallback((launch) => {
+    setWizardLaunch(launch);
   }, []);
 
+  const launchModule = useCallback(
+    (moduleId) => {
+      openWizard({ sourcePath: '', initialModule: moduleId, initialPreset: null });
+    },
+    [openWizard],
+  );
+
+  const launchFromFiles = useCallback(
+    (payload) => {
+      openWizard({
+        sourcePath: payload?.sourcePath ?? '',
+        initialModule: payload?.initialModule ?? '',
+        initialPreset: null,
+      });
+    },
+    [openWizard],
+  );
+
+  const launchPreset = useCallback(
+    (preset) => {
+      openWizard({
+        sourcePath: '',
+        initialModule: preset?.spec?.module ?? '',
+        initialPreset: preset ?? null,
+      });
+    },
+    [openWizard],
+  );
+
   const cancelJob = useCallback((job) => {
+    if (!job?.id) return;
     api.cancelJob(job.id).catch(() => {});
+  }, []);
+
+  const repeatJob = useCallback(
+    (job) => {
+      openWizard({
+        sourcePath: String(job?.spec?.video ?? ''),
+        initialModule: String(job?.spec?.module ?? ''),
+        initialPreset: null,
+      });
+    },
+    [openWizard],
+  );
+
+  // Deletes the job's source files and marks the job so the Delete source
+  // action disappears. Returns true on success for the caller's confirmation.
+  const deleteSource = useCallback(async (job) => {
+    const sourcePath = String(job?.sourcePath ?? job?.spec?.video ?? '');
+    if (!sourcePath) return false;
+    try {
+      await api.deleteSource(sourcePath, true);
+      setJobs((prev) =>
+        prev.map((entry) => (entry.id === job.id ? { ...entry, sourceDeleted: true } : entry)),
+      );
+      return true;
+    } catch {
+      return false;
+    }
+  }, []);
+
+  const handleContextChange = useCallback(
+    (context) => {
+      if (!context?.mountId) return;
+      const root = mountRoots.find((entry) => entry.id === context.mountId);
+      setMountLabel(root ? String(root.label ?? root.name ?? '') : '');
+    },
+    [mountRoots],
+  );
+
+  const handleWizardEnqueued = useCallback(() => {
+    runViewTransition(() => setTab('queue'));
+  }, []);
+
+  const handleLogout = useCallback(() => {
+    setAuth({ loading: false, required: true, authenticated: false });
+    setJobs([]);
+    setSettings(null);
+    setPresets([]);
+    setWizardLaunch(null);
+    setTab('modules');
   }, []);
 
   const handleLoginSuccess = useCallback(() => {
@@ -391,12 +314,33 @@ export default function App() {
       </header>
 
       <main className="workspace">
-        {tab === 'files' ? <FilesTab /> : null}
-        {tab === 'modules' ? <ModulesTab onLaunch={launchModule} /> : null}
-        {tab === 'queue' ? (
-          <QueueTab jobs={jobs} activeCount={activeCount} onCancel={cancelJob} />
+        {tab === 'files' ? (
+          <FilesTab mounts={mountRoots} onLaunchWizard={launchFromFiles} onContextChange={handleContextChange} />
         ) : null}
-        {tab === 'settings' ? <SettingsTab health={health} eventStatus={eventStatus} /> : null}
+        {tab === 'modules' ? (
+          <ModulesTab presets={presets} onLaunchModule={launchModule} onLaunchPreset={launchPreset} />
+        ) : null}
+        {tab === 'queue' ? (
+          <QueueTab
+            jobs={enrichedJobs}
+            onCancelJob={cancelJob}
+            onRepeatJob={repeatJob}
+            onDeleteSource={deleteSource}
+          />
+        ) : null}
+        {tab === 'settings' ? (
+          <SettingsTab
+            health={health}
+            settings={settings}
+            presets={presets}
+            authRequired={auth.required}
+            onSettingsSaved={(result) => {
+              if (result && typeof result === 'object') setSettings(result);
+            }}
+            onPresetsChanged={reloadPresets}
+            onLogout={handleLogout}
+          />
+        ) : null}
       </main>
 
       <nav className="dock" aria-label="Primary">
@@ -418,7 +362,14 @@ export default function App() {
       </nav>
 
       {wizardLaunch ? (
-        <WizardPlaceholder launch={wizardLaunch} onClose={() => setWizardLaunch(null)} />
+        <WorkflowWizard
+          launch={wizardLaunch}
+          mounts={mountRoots}
+          presets={presets}
+          settings={settings}
+          onClose={() => setWizardLaunch(null)}
+          onEnqueued={handleWizardEnqueued}
+        />
       ) : null}
     </div>
   );
