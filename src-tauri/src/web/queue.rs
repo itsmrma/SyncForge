@@ -21,7 +21,9 @@ use serde_json::{json, Value};
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
+use std::thread::JoinHandle;
 use std::time::{SystemTime, UNIX_EPOCH};
 use tokio::sync::{broadcast, Notify};
 use uuid::Uuid;
@@ -475,6 +477,12 @@ pub struct JobQueue {
     events_tx: broadcast::Sender<WebEvent>,
     state: Arc<Mutex<Vec<JobRecord>>>,
     wake: Arc<Notify>,
+    /// Set by [`JobQueue::shutdown`]; the worker exits after its current
+    /// job unwinds instead of starting new ones.
+    shutdown_flag: Arc<AtomicBool>,
+    /// Join handle of the worker thread, stored by [`JobQueue::spawn_worker`]
+    /// so graceful shutdown can wait for cancellation and persistence.
+    worker: Arc<Mutex<Option<JoinHandle<()>>>>,
 }
 
 impl JobQueue {
@@ -509,6 +517,8 @@ impl JobQueue {
             events_tx,
             state: Arc::new(Mutex::new(jobs)),
             wake: Arc::new(Notify::new()),
+            shutdown_flag: Arc::new(AtomicBool::new(false)),
+            worker: Arc::new(Mutex::new(None)),
         };
         let snapshot = queue.list();
         let _ = queue
@@ -518,10 +528,12 @@ impl JobQueue {
     }
 
     /// Spawns the single background worker (its own tokio runtime on a
-    /// dedicated thread) that drains the queue one job at a time.
+    /// dedicated thread) that drains the queue one job at a time, and keeps
+    /// its join handle so [`JobQueue::join_worker`] can wait for it during
+    /// graceful shutdown.
     pub fn spawn_worker(&self) {
         let queue = self.clone();
-        let _ = std::thread::Builder::new()
+        let handle = std::thread::Builder::new()
             .name("syncforge-job-worker".to_string())
             .spawn(move || {
                 let Ok(rt) = tokio::runtime::Builder::new_multi_thread()
@@ -533,14 +545,38 @@ impl JobQueue {
                 };
                 rt.block_on(queue.run_worker());
             });
+        if let Ok(handle) = handle {
+            let mut guard = self.worker.lock().unwrap_or_else(|e| e.into_inner());
+            *guard = Some(handle);
+        }
     }
 
     /// Cooperative shutdown hook invoked from `syncforge-web.rs` on
     /// SIGINT/SIGTERM: cancels the currently running job so its worker
-    /// unwinds through `check_cancelled` and cleans up partial artifacts
-    /// before the process exits.
+    /// unwinds through `check_cancelled` and cleans up partial artifacts,
+    /// stops the worker from starting new jobs and wakes it so it exits
+    /// promptly. Call [`JobQueue::join_worker`] afterwards to wait for the
+    /// worker to finish persisting the queue state.
     pub fn shutdown(&self) {
+        self.shutdown_flag.store(true, Ordering::SeqCst);
         self.api.stop_task();
+        // `notify_one` stores a permit when the worker has not reached
+        // `wake.notified().await` yet, so it always wakes exactly once and
+        // `join_worker` can never block forever.
+        self.wake.notify_one();
+    }
+
+    /// Blocks until the worker thread spawned by [`JobQueue::spawn_worker`]
+    /// has exited, so graceful shutdown can finish in-flight cancellation,
+    /// artifact cleanup and `jobs.json` persistence before the process exits.
+    pub fn join_worker(&self) {
+        let handle = {
+            let mut guard = self.worker.lock().unwrap_or_else(|e| e.into_inner());
+            guard.take()
+        };
+        if let Some(handle) = handle {
+            let _ = handle.join();
+        }
     }
 
     pub fn enqueue(&self, spec: JobSpec) -> Result<JobRecord, String> {
@@ -714,8 +750,16 @@ impl JobQueue {
 
     async fn run_worker(self) {
         loop {
+            if self.shutdown_flag.load(Ordering::SeqCst) {
+                return;
+            }
             let mut processed = false;
             while let Some(job) = self.take_next_queued() {
+                // Never start a new job once shutdown was requested; the
+                // current job (if any) still unwinds and persists its state.
+                if self.shutdown_flag.load(Ordering::SeqCst) {
+                    return;
+                }
                 self.process_job(job).await;
                 processed = true;
             }
@@ -757,23 +801,32 @@ impl JobQueue {
                 .map(|p| p.to_string_lossy().to_string())
                 .unwrap_or_else(|| job.spec.output.clone()),
         };
-        // Merge the persisted shared `config.json` underneath the job's own
-        // settings so `auto_audio`/`auto_subs`/`max_offset`/`opus_*` defaults
-        // apply to headless jobs. GUI-only behaviors are forced off and the
-        // `default_output_dir` path override is dropped (it would bypass the
-        // sandbox-validated output paths).
+        // Normalize the job's settings to a JSON object, merge the persisted
+        // shared `config.json` underneath it so `auto_audio`/`auto_subs`/
+        // `max_offset`/`opus_*` defaults apply to headless jobs, then drop
+        // the `default_output_dir` path override (it would bypass the
+        // sandbox-validated output paths) and force GUI-only behaviors off.
+        // The stripping runs unconditionally—even without a readable
+        // `config.json`—so settings that bypassed route validation (e.g. a
+        // non-object blob restored from `jobs.json`) can never smuggle those
+        // keys into `Api::run_module`.
         let mut settings = job.spec.settings.clone();
+        if !settings.is_object() {
+            settings = json!({});
+        }
         if let Ok(raw) = fs::read_to_string(self.config_dir.join("config.json")) {
             if let Ok(Value::Object(persisted)) = serde_json::from_str::<Value>(&raw) {
                 if let Some(obj) = settings.as_object_mut() {
                     for (key, value) in persisted {
                         obj.entry(key).or_insert(value);
                     }
-                    obj.remove("default_output_dir");
-                    obj.insert("notify_on_finish".to_string(), json!(false));
-                    obj.insert("preview_mpv".to_string(), json!(false));
                 }
             }
+        }
+        if let Some(obj) = settings.as_object_mut() {
+            obj.remove("default_output_dir");
+            obj.insert("notify_on_finish".to_string(), json!(false));
+            obj.insert("preview_mpv".to_string(), json!(false));
         }
         let module = job.spec.module.clone();
         let options = job.spec.options.clone();

@@ -319,25 +319,33 @@ fn validate_job_spec(state: &AppState, spec: &mut JobSpec) -> Result<(), String>
         *field = resolved.to_string_lossy().to_string();
     }
 
-    for field in [&mut spec.video, &mut spec.sub] {
-        let trimmed = field.trim();
-        if trimmed.is_empty() {
-            continue;
-        }
-        match sandbox_path(state, trimmed) {
-            Ok(resolved) => *field = resolved.to_string_lossy().to_string(),
+    let video_trimmed = spec.video.trim();
+    if !video_trimmed.is_empty() {
+        let resolved = sandbox_path(state, video_trimmed)?;
+        spec.video = resolved.to_string_lossy().to_string();
+    }
+
+    let sub_trimmed = spec.sub.trim();
+    if !sub_trimmed.is_empty() {
+        match sandbox_path(state, sub_trimmed) {
+            Ok(resolved) => spec.sub = resolved.to_string_lossy().to_string(),
             Err(e) => {
-                // `sync_subs` subtitles may come from the managed upload dir.
-                if module == "sync_subs" && is_managed_upload(state, trimmed) {
-                    continue;
+                // `sync_subs` subtitles may come from the managed upload dir;
+                // an upload is never accepted as the primary video input.
+                if module == "sync_subs" && is_managed_upload(state, sub_trimmed) {
+                    spec.sub = fs::canonicalize(Path::new(sub_trimmed))
+                        .map_err(|_| format!("sub not found: {}", sub_trimmed))?
+                        .to_string_lossy()
+                        .to_string();
+                } else {
+                    return Err(e);
                 }
-                return Err(e);
             }
         }
     }
 
     let uploads_dir = managed_uploads_dir(state);
-    let temp_dir = state.config.config_dir.join("temp_uploads");
+    let temp_dir = canonical_config_dir(state).join("temp_uploads");
     for pair in &mut spec.options.pairs {
         let target = sandbox_path(state, &pair.0)?;
         let source = match sandbox_path(state, &pair.1) {
@@ -377,11 +385,16 @@ fn validate_job_spec(state: &AppState, spec: &mut JobSpec) -> Result<(), String>
     Ok(())
 }
 
-/// Canonical `<config_dir>` path used for managed upload directories.
-fn managed_uploads_dir(state: &AppState) -> PathBuf {
+/// Canonical `<config_dir>` path (falls back to the raw path when the
+/// directory does not exist yet), used for managed upload directories.
+fn canonical_config_dir(state: &AppState) -> PathBuf {
     fs::canonicalize(&state.config.config_dir)
         .unwrap_or_else(|_| state.config.config_dir.clone())
-        .join("uploads")
+}
+
+/// Canonical `<config_dir>/uploads` path used for managed uploads.
+fn managed_uploads_dir(state: &AppState) -> PathBuf {
+    canonical_config_dir(state).join("uploads")
 }
 
 /// True when `path` is an existing regular file inside the managed upload
@@ -391,7 +404,7 @@ fn is_managed_upload(state: &AppState, path: &str) -> bool {
         return false;
     };
     let uploads_dir = managed_uploads_dir(state);
-    let temp_dir = state.config.config_dir.join("temp_uploads");
+    let temp_dir = canonical_config_dir(state).join("temp_uploads");
     (canonical.starts_with(&uploads_dir) || canonical.starts_with(&temp_dir))
         && canonical.is_file()
 }

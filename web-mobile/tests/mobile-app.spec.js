@@ -762,20 +762,29 @@ test('injection enqueues both inputs with shared settings defaults and toggled i
     .getByRole('button', { name: /Show S01 E02/ })
     .click();
 
-  // Step 2 renders the injection sync/import confirmations; the reference
-  // selector probes the SECONDARY input's analyzed tracks (enabled once the
-  // secondary analysis lands).
+  // Step 2 renders the injection sync/import confirmations; the batch track
+  // selectors probe the SECONDARY input's analyzed tracks (enabled once the
+  // secondary analysis lands). The injection module has no reference-audio
+  // selector: the backend never prompts for one.
   await wizard.getByRole('button', { name: 'Continue' }).click();
   const options = wizard.getByRole('region', { name: 'Sync and import options' });
   await expect(options).toBeVisible();
   await expect(
     options.getByRole('checkbox', { name: 'Import audio from the source' }),
   ).toBeChecked();
-  const refSelect = wizard.getByRole('combobox', {
-    name: /Reference audio track \(source file\)/,
+  await expect(
+    wizard.getByRole('combobox', { name: /Reference audio track/ }),
+  ).toHaveCount(0);
+  const targetAudioSelect = wizard.getByRole('combobox', {
+    name: 'Target audio track',
   });
-  await expect(refSelect).toBeVisible();
-  await expect(refSelect).toBeEnabled();
+  await expect(targetAudioSelect).toBeVisible();
+  await expect(targetAudioSelect).toBeEnabled();
+  const targetSubSelect = wizard.getByRole('combobox', {
+    name: 'Target subtitle track',
+  });
+  await expect(targetSubSelect).toBeVisible();
+  await expect(targetSubSelect).toBeEnabled();
 
   // Toggle one boolean off so the change is recorded in groupSelections.
   await options.getByRole('checkbox', { name: 'Import audio from the source' }).uncheck();

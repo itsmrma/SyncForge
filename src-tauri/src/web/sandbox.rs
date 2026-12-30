@@ -351,6 +351,10 @@ struct DirAgg {
     sub_langs: Vec<String>,
     /// Distinct track signatures of the sampled MKVs (deterministic order).
     signatures: Vec<String>,
+    /// Number of MKVs already probed; bounds `mkvmerge` invocations even
+    /// when signatures collide (distinct-signature counting alone would let
+    /// every MKV in the tree be probed).
+    probed_files: usize,
 }
 
 fn extension_lower(path: &Path) -> String {
@@ -384,9 +388,13 @@ fn collect_dir_aggregate(dir: &Path, roots: &[&MountRoot], agg: &mut DirAgg) {
         let ext = extension_lower(&path);
         if VIDEO_EXT.contains(&ext.as_str()) {
             agg.video_count += 1;
-            if agg.signatures.len() < MAX_PROBE_SAMPLES
+            // Cap the number of `mkvmerge` probes by files sampled, not by
+            // distinct signatures: duplicate signatures would otherwise let
+            // every MKV in the tree be probed.
+            if agg.probed_files < MAX_PROBE_SAMPLES
                 && resolve_in_roots(&path, roots).is_ok()
             {
+                agg.probed_files += 1;
                 if let Ok(tracks) = get_tracks_info(&path.to_string_lossy()) {
                     let sig = get_track_signature(&tracks);
                     if !agg.signatures.contains(&sig) {
@@ -473,30 +481,33 @@ pub fn list_directory(cfg: &WebConfig, target: &Path) -> Result<FsListResponse, 
             detected_title: Some(stem_of(&name)),
         };
 
-        if is_dir {
-            let mut agg = DirAgg::default();
-            collect_dir_aggregate(&path, &roots, &mut agg);
-            entry.video_count = agg.video_count;
-            entry.sub_count = agg.sub_count;
-            entry.size_bytes = agg.size_bytes;
-            entry.audio_langs = agg.audio_langs;
-            entry.sub_langs = agg.sub_langs;
-            entry.multi_group = agg.signatures.len() > 1;
-        } else if resolve_in_roots(&path, &roots).is_ok() {
-            // Containment is verified before probing so a symlinked entry can
-            // never leak track info (or tool invocations) outside the roots.
-            let detected = detect_media_metadata(&[path.to_string_lossy().to_string()]);
-            entry.detected_title = Some(
-                detected
-                    .first()
-                    .map(|h| h.title.clone())
-                    .unwrap_or_else(|| stem_of(&name)),
-            );
-            if is_mkv_file(&name) {
-                if let Ok(tracks) = get_tracks_info(&path.to_string_lossy()) {
-                    apply_track_hints(&mut entry, &tracks);
-                    // A single file can never split into multiple groups.
-                    entry.multi_group = false;
+        // Containment is verified before any probing or aggregation so a
+        // symlinked entry can never leak track info (or tool invocations)
+        // outside the roots; entries outside the roots are listed bare.
+        if resolve_in_roots(&path, &roots).is_ok() {
+            if is_dir {
+                let mut agg = DirAgg::default();
+                collect_dir_aggregate(&path, &roots, &mut agg);
+                entry.video_count = agg.video_count;
+                entry.sub_count = agg.sub_count;
+                entry.size_bytes = agg.size_bytes;
+                entry.audio_langs = agg.audio_langs;
+                entry.sub_langs = agg.sub_langs;
+                entry.multi_group = agg.signatures.len() > 1;
+            } else {
+                let detected = detect_media_metadata(&[path.to_string_lossy().to_string()]);
+                entry.detected_title = Some(
+                    detected
+                        .first()
+                        .map(|h| h.title.clone())
+                        .unwrap_or_else(|| stem_of(&name)),
+                );
+                if is_mkv_file(&name) {
+                    if let Ok(tracks) = get_tracks_info(&path.to_string_lossy()) {
+                        apply_track_hints(&mut entry, &tracks);
+                        // A single file can never split into multiple groups.
+                        entry.multi_group = false;
+                    }
                 }
             }
         }

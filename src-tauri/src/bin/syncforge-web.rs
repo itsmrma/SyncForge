@@ -39,21 +39,24 @@ async fn main() {
         }
     );
 
-    let serve = axum::serve(listener, app);
-    tokio::select! {
-        result = serve => {
-            if let Err(e) = result {
-                eprintln!("syncforge-web: server error: {}", e);
-                std::process::exit(1);
-            }
-        }
-        _ = shutdown_signal() => {
-            // Cooperative shutdown: cancel the running job so its worker
-            // unwinds through `check_cancelled` and removes partial
-            // staging artifacts before the process exits.
-            state.queue.shutdown();
-        }
+    let shutdown_state = state.clone();
+    let serve = axum::serve(listener, app).with_graceful_shutdown(async move {
+        shutdown_signal().await;
+        // Cooperative shutdown: cancel the running job so its worker
+        // unwinds through `check_cancelled` and removes partial staging
+        // artifacts while the HTTP connections drain.
+        shutdown_state.queue.shutdown();
+    });
+
+    if let Err(e) = serve.await {
+        eprintln!("syncforge-web: server error: {}", e);
+        std::process::exit(1);
     }
+
+    // Wait for the worker thread to finish cancelling the current job,
+    // cleaning up partial artifacts and persisting `jobs.json` before the
+    // process exits.
+    state.queue.join_worker();
 }
 
 /// Resolves when SIGINT or SIGTERM is received, triggering graceful shutdown.

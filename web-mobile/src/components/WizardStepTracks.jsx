@@ -14,13 +14,15 @@ const KEEP_MODULES = new Set(['stream_manager']);
 
 // Modules with reference/target single-selection prompts. `from: 'secondary'`
 // probes the secondary input (the SOURCE file/folder) instead of the target:
-// the injection reference track and the sync_subs_mkv source subtitle track
-// both live there.
+// the injection batch tracks and the sync_subs_mkv source subtitle track both
+// live there.
 const SINGLE_SELECTORS = {
+  // The injection backend never prompts for a reference audio track; its
+  // per-batch prompts run on the SOURCE file's tracks, so both selectors
+  // probe the secondary input.
   injection: [
-    { key: 'ref_audio', label: 'Reference audio track (source file)', filter: 'audio', from: 'secondary' },
-    { key: 'target_audio', label: 'Target audio track', filter: 'audio' },
-    { key: 'target_sub', label: 'Target subtitle track', filter: 'subs' },
+    { key: 'target_audio', label: 'Target audio track', filter: 'audio', from: 'secondary' },
+    { key: 'target_sub', label: 'Target subtitle track', filter: 'subs', from: 'secondary' },
   ],
   internal_sync: [
     { key: 'ref_audio', label: 'Reference audio track', filter: 'audio' },
