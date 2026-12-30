@@ -166,10 +166,7 @@ fn strip_bracket_groups(raw: &str) -> String {
 }
 
 fn extract_year(base: &str) -> Option<String> {
-    patterns()
-        .year
-        .captures(base)
-        .map(|c| c[1].to_string())
+    patterns().year.captures(base).map(|c| c[1].to_string())
 }
 
 /// Finds standalone quality-tag occurrences (start/end must not be adjacent
@@ -229,15 +226,11 @@ fn clean_title(base: &str) -> String {
     s = s.replace(['.', '_'], " ");
     let collapsed: String = s.split_whitespace().collect::<Vec<_>>().join(" ");
     let trimmed = collapsed
-        .trim_matches(|c: char| {
-            matches!(c, '-' | '_' | '.' | '\'' | ':' | ',' | '!' | '?' | ' ')
-        })
+        .trim_matches(|c: char| matches!(c, '-' | '_' | '.' | '\'' | ':' | ',' | '!' | '?' | ' '))
         .to_string();
     let no_group = p.release_group.replace(&trimmed, "").to_string();
     let trimmed = no_group
-        .trim_matches(|c: char| {
-            matches!(c, '-' | '_' | '.' | '\'' | ':' | ',' | '!' | '?' | ' ')
-        })
+        .trim_matches(|c: char| matches!(c, '-' | '_' | '.' | '\'' | ':' | ',' | '!' | '?' | ' '))
         .to_string();
     sanitize_name(&trimmed)
 }
@@ -398,9 +391,14 @@ pub fn atomic_move_file(src: &Path, dst: &Path) -> Result<(), String> {
                 .file_name()
                 .map(|s| s.to_string_lossy().to_string())
                 .unwrap_or_else(|| "media".to_string());
-            let tmp = parent.join(format!(".{}.syncforge-move-{}", dst_name, uuid::Uuid::new_v4()));
-            fs::copy(src, &tmp)
-                .map_err(|e| format!("cannot copy {} to {}: {}", src.display(), tmp.display(), e))?;
+            let tmp = parent.join(format!(
+                ".{}.syncforge-move-{}",
+                dst_name,
+                uuid::Uuid::new_v4()
+            ));
+            fs::copy(src, &tmp).map_err(|e| {
+                format!("cannot copy {} to {}: {}", src.display(), tmp.display(), e)
+            })?;
             if dst.exists() {
                 let _ = fs::remove_file(dst);
             }
@@ -411,7 +409,12 @@ pub fn atomic_move_file(src: &Path, dst: &Path) -> Result<(), String> {
                 }
                 Err(e) => {
                     let _ = fs::remove_file(&tmp);
-                    Err(format!("cannot move {} to {}: {}", src.display(), dst.display(), e))
+                    Err(format!(
+                        "cannot move {} to {}: {}",
+                        src.display(),
+                        dst.display(),
+                        e
+                    ))
                 }
             }
         }
@@ -512,12 +515,17 @@ pub fn compute_naming_preview(
                 let dest_is_same_season = dest
                     .components()
                     .next_back()
-                    .map(|c| parse_season_component(&c.as_os_str().to_string_lossy()) == Some(season))
+                    .map(|c| {
+                        parse_season_component(&c.as_os_str().to_string_lossy()) == Some(season)
+                    })
                     .unwrap_or(false);
                 if !dest_is_same_season {
                     parts.push(season_folder_name(season));
                 }
-                (parts, format!("{} - S{:02}E{:02}{}", title, season, ee, tags_part))
+                (
+                    parts,
+                    format!("{} - S{:02}E{:02}{}", title, season, ee, tags_part),
+                )
             } else {
                 // Series files without episode numbering fall back to
                 // movie-style naming.
@@ -611,8 +619,10 @@ mod tests {
         assert!(!o.keep_quality_tags);
         assert!(!o.save_directly);
 
-        let o2: NamingOptions =
-            serde_json::from_str(r#"{"mediaKind":"series","keepQualityTags":true,"saveDirectly":true}"#).unwrap();
+        let o2: NamingOptions = serde_json::from_str(
+            r#"{"mediaKind":"series","keepQualityTags":true,"saveDirectly":true}"#,
+        )
+        .unwrap();
         assert_eq!(o2.media_kind, "series");
         assert!(o2.keep_quality_tags);
         assert!(o2.save_directly);
@@ -627,7 +637,8 @@ mod tests {
 
     #[test]
     fn detects_movie_with_year_and_quality_tags() {
-        let hints = detect_media_metadata(&["/src/Inception.2010.1080p.BluRay.x264-GROUP.mkv".to_string()]);
+        let hints =
+            detect_media_metadata(&["/src/Inception.2010.1080p.BluRay.x264-GROUP.mkv".to_string()]);
         assert_eq!(hints.len(), 1);
         let h = &hints[0];
         assert_eq!(h.title, "Inception");
@@ -665,8 +676,9 @@ mod tests {
 
     #[test]
     fn suggests_anime_category_for_fansub_tags() {
-        let hints =
-            detect_media_metadata(&["/src/[SubsPlease] Some Show - 05 [1080p][10bit].mkv".to_string()]);
+        let hints = detect_media_metadata(&[
+            "/src/[SubsPlease] Some Show - 05 [1080p][10bit].mkv".to_string()
+        ]);
         let h = &hints[0];
         assert_eq!(h.episode, Some(5));
         assert_eq!(h.media_kind, "series");
@@ -695,7 +707,10 @@ mod tests {
         assert!(!preview.folder_exists);
         assert_eq!(preview.files.len(), 1);
         let f = &preview.files[0];
-        assert_eq!(f.orig_path, "/src/Inception.2010.1080p.BluRay.x264-GROUP.mkv");
+        assert_eq!(
+            f.orig_path,
+            "/src/Inception.2010.1080p.BluRay.x264-GROUP.mkv"
+        );
         assert_eq!(f.orig_name, "Inception.2010.1080p.BluRay.x264-GROUP.mkv");
         assert_eq!(f.out_name, "Inception (2010) [1080p BluRay x264].mkv");
         assert!(!f.collision);
@@ -827,7 +842,10 @@ mod tests {
             CollisionPolicy::Overwrite,
         );
         assert_eq!(preview.folder_path, dest);
-        assert_eq!(preview.files[0].out_name, "Inception (2010) [1080p BluRay x264].mkv");
+        assert_eq!(
+            preview.files[0].out_name,
+            "Inception (2010) [1080p BluRay x264].mkv"
+        );
     }
 
     #[test]
@@ -850,12 +868,8 @@ mod tests {
     fn preview_with_no_source_files() {
         let tmp = TempDir::new().unwrap();
         let dest = tmp.path().to_str().unwrap();
-        let preview = compute_naming_preview(
-            dest,
-            &[],
-            &naming_opts("movie"),
-            CollisionPolicy::Overwrite,
-        );
+        let preview =
+            compute_naming_preview(dest, &[], &naming_opts("movie"), CollisionPolicy::Overwrite);
         assert_eq!(preview.folder_path, dest);
         assert!(preview.folder_exists);
         assert!(preview.files.is_empty());
@@ -877,7 +891,10 @@ mod tests {
             CollisionPolicy::Overwrite,
         );
         assert!(preview.files[0].collision);
-        assert_eq!(preview.files[0].out_name, "Inception (2010) [1080p BluRay x264].mkv");
+        assert_eq!(
+            preview.files[0].out_name,
+            "Inception (2010) [1080p BluRay x264].mkv"
+        );
         assert_eq!(preview.collisions.len(), 1);
         assert!(preview.collisions[0].ends_with("Inception (2010) [1080p BluRay x264].mkv"));
     }
@@ -895,7 +912,10 @@ mod tests {
             CollisionPolicy::Skip,
         );
         assert!(preview.files[0].collision);
-        assert_eq!(preview.files[0].out_name, "Inception (2010) [1080p BluRay x264].mkv");
+        assert_eq!(
+            preview.files[0].out_name,
+            "Inception (2010) [1080p BluRay x264].mkv"
+        );
     }
 
     #[test]
@@ -929,7 +949,10 @@ mod tests {
             CollisionPolicy::Skip,
             CollisionPolicy::Suffix,
         ] {
-            assert_eq!(resolve_collision_path(&target, policy), Some(target.clone()));
+            assert_eq!(
+                resolve_collision_path(&target, policy),
+                Some(target.clone())
+            );
         }
     }
 

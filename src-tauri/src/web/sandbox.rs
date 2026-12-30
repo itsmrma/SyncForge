@@ -192,10 +192,7 @@ pub fn resolve_in_roots(path: &Path, roots: &[&MountRoot]) -> Result<PathBuf, St
     if roots.is_empty() {
         return Err("no mount roots are configured".to_string());
     }
-    if path
-        .components()
-        .any(|c| matches!(c, Component::ParentDir))
-    {
+    if path.components().any(|c| matches!(c, Component::ParentDir)) {
         return Err(format!(
             "path traversal ('..') is not allowed: {}",
             path.display()
@@ -251,10 +248,7 @@ pub fn resolve_new_child_in_roots(
         let canon = fs::canonicalize(&candidate)
             .map_err(|e| format!("cannot resolve {}: {}", candidate.display(), e))?;
         if !is_inside(&canon, &canonical_roots(roots)) {
-            return Err(format!(
-                "path is outside the allowed mount roots: {}",
-                name
-            ));
+            return Err(format!("path is outside the allowed mount roots: {}", name));
         }
     }
     Ok(candidate)
@@ -344,11 +338,15 @@ pub fn list_directory(cfg: &WebConfig, target: &Path) -> Result<FsListResponse, 
 
     let mut entries: Vec<FsEntry> = Vec::new();
     let mut mkv_paths: Vec<(String, PathBuf)> = Vec::new();
-    for item in fs::read_dir(&resolved)
-        .map_err(|e| format!("cannot list {}: {}", resolved.display(), e))?
+    for item in
+        fs::read_dir(&resolved).map_err(|e| format!("cannot list {}: {}", resolved.display(), e))?
     {
         let item = item.map_err(|e| {
-            format!("cannot read directory entry in {}: {}", resolved.display(), e)
+            format!(
+                "cannot read directory entry in {}: {}",
+                resolved.display(),
+                e
+            )
         })?;
         let path = item.path();
         let name = item.file_name().to_string_lossy().to_string();
@@ -420,11 +418,7 @@ pub fn create_directory(cfg: &WebConfig, parent: &Path, name: &str) -> Result<Pa
 
 /// Deletes a file or directory tree inside a source mount. Mount roots are
 /// never deletable and `confirmed` must be true.
-pub fn delete_source_path(
-    cfg: &WebConfig,
-    target: &Path,
-    confirmed: bool,
-) -> Result<(), String> {
+pub fn delete_source_path(cfg: &WebConfig, target: &Path, confirmed: bool) -> Result<(), String> {
     if !confirmed {
         return Err("deletion requires confirmed: true".to_string());
     }
@@ -644,7 +638,10 @@ mod tests {
         let all = roots(&f.cfg);
         assert!(is_mount_root(&f.cfg.source_roots[0].path, &all));
         assert!(is_mount_root(&f.cfg.dest_root.path, &all));
-        assert!(!is_mount_root(&f.cfg.source_roots[0].path.join("sub"), &all));
+        assert!(!is_mount_root(
+            &f.cfg.source_roots[0].path.join("sub"),
+            &all
+        ));
         assert!(!is_mount_root(&f.root.join("elsewhere"), &all));
     }
 
@@ -655,8 +652,7 @@ mod tests {
         let f = fixture();
         let created = create_directory(&f.cfg, &f.cfg.dest_root.path, "output").unwrap();
         assert!(created.is_dir());
-        let created2 = create_directory(&f.cfg, &f.cfg.source_roots[0].path, "incoming")
-            .unwrap();
+        let created2 = create_directory(&f.cfg, &f.cfg.source_roots[0].path, "incoming").unwrap();
         assert!(created2.is_dir());
     }
 
@@ -713,8 +709,8 @@ mod tests {
     #[test]
     fn delete_rejects_paths_outside_source_mounts() {
         let f = fixture();
-        let err = delete_source_path(&f.cfg, &f.cfg.dest_root.path.join("keep.txt"), true)
-            .unwrap_err();
+        let err =
+            delete_source_path(&f.cfg, &f.cfg.dest_root.path.join("keep.txt"), true).unwrap_err();
         assert!(err.to_lowercase().contains("outside"), "{}", err);
     }
 
@@ -759,7 +755,11 @@ mod tests {
         // Directories first, then files alphabetically.
         assert_eq!(names, vec!["Movie.2024", "a.txt", "fake.mkv", "z.txt"]);
 
-        let dir_entry = resp.entries.iter().find(|e| e.name == "Movie.2024").unwrap();
+        let dir_entry = resp
+            .entries
+            .iter()
+            .find(|e| e.name == "Movie.2024")
+            .unwrap();
         assert!(dir_entry.is_dir);
         assert_eq!(dir_entry.video_count, 0);
 
@@ -809,7 +809,8 @@ mod tests {
                     {"id":2,"type":"audio","properties":{"language":"eng"}},
                     {"id":3,"type":"audio","properties":{"language":"eng"}},
                     {"id":4,"type":"subtitles","properties":{"language":"ita"}}
-                ]}"#.to_string(),
+                ]}"#
+                .to_string(),
                 stderr: String::new(),
             })
         })));

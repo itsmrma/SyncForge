@@ -87,8 +87,7 @@ fn discover_files(path: &Path, extensions: &[&str]) -> Result<Vec<String>, Strin
 /// deterministic (sorted-path, first-occurrence) order, and extracts naming
 /// hints from the first discovered file.
 pub fn analyze_media(path: &Path) -> Result<AnalyzeResponse, String> {
-    let meta = fs::metadata(path)
-        .map_err(|e| format!("cannot read {}: {}", path.display(), e))?;
+    let meta = fs::metadata(path).map_err(|e| format!("cannot read {}: {}", path.display(), e))?;
     let kind = if meta.is_dir() { "folder" } else { "file" };
     let files = discover_files(path, VIDEO_EXT)?;
 
@@ -326,9 +325,10 @@ mod tests {
         fs::write(&mkv, b"mkvbytes").unwrap();
         let size = fs::metadata(&mkv).unwrap().len();
 
-        let resp = run_with_hook(fixture_json(mkv.file_name().unwrap().to_str().unwrap(), SINGLE_JSON), || {
-            analyze_media(&mkv).unwrap()
-        });
+        let resp = run_with_hook(
+            fixture_json(mkv.file_name().unwrap().to_str().unwrap(), SINGLE_JSON),
+            || analyze_media(&mkv).unwrap(),
+        );
 
         assert_eq!(resp.kind, "file");
         assert_eq!(resp.path, mkv.to_string_lossy());
@@ -410,10 +410,16 @@ mod tests {
         // Deterministic first-occurrence order over sorted file paths.
         assert_eq!(resp.groups[0].index, 0);
         assert_eq!(resp.groups[0].signature, "1_audio_ita_AAC");
-        assert_eq!(resp.groups[0].files, vec![alpha.to_string_lossy().to_string()]);
+        assert_eq!(
+            resp.groups[0].files,
+            vec![alpha.to_string_lossy().to_string()]
+        );
         assert_eq!(resp.groups[1].index, 1);
         assert_eq!(resp.groups[1].signature, "1_audio_jpn_AAC");
-        assert_eq!(resp.groups[1].files, vec![beta.to_string_lossy().to_string()]);
+        assert_eq!(
+            resp.groups[1].files,
+            vec![beta.to_string_lossy().to_string()]
+        );
         assert_eq!(resp.audio_langs, vec!["ita".to_string(), "jpn".to_string()]);
         assert_eq!(resp.total_files, 2);
     }
@@ -471,7 +477,10 @@ mod tests {
         );
         assert_eq!(
             resp.unmatched_sources,
-            vec![sdir.join("Show.S01E03.ita.srt").to_string_lossy().to_string()]
+            vec![sdir
+                .join("Show.S01E03.ita.srt")
+                .to_string_lossy()
+                .to_string()]
         );
     }
 
@@ -515,8 +524,9 @@ mod tests {
         let tmp = TempDir::new().unwrap();
         let tfile = tmp.path().join("Show.S01E01.mkv");
         fs::write(&tfile, b"x").unwrap();
-        let err = preview_episode_match(&tfile, Path::new("/nonexistent/syncforge-t04"), "subtitles")
-            .unwrap_err();
+        let err =
+            preview_episode_match(&tfile, Path::new("/nonexistent/syncforge-t04"), "subtitles")
+                .unwrap_err();
         assert!(err.contains("/nonexistent/syncforge-t04"), "{}", err);
     }
 
