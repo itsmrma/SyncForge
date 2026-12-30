@@ -5,7 +5,10 @@
 //! traversal and symlink escapes, and mount roots themselves can never be
 //! deleted.
 
+use crate::core::config::{SUB_EXT, VIDEO_EXT};
 use crate::core::mkv_tools::{get_tracks_info, Track};
+use crate::core::utils::get_track_signature;
+use crate::web::naming::detect_media_metadata;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::ffi::OsString;
@@ -159,6 +162,18 @@ fn canonicalize_with_missing_tail(path: &Path) -> Result<PathBuf, String> {
                 out.push(comp);
             }
             return Ok(out);
+        }
+        // A path component that exists but is a symlink failed to
+        // canonicalize, so it is dangling (or broken). Re-joining it onto the
+        // missing tail would smuggle an unresolved link — and a potential
+        // escape — past the containment check, so reject it outright.
+        if let Ok(md) = fs::symlink_metadata(&cur) {
+            if md.file_type().is_symlink() {
+                return Err(format!(
+                    "broken or escaping symlink: {}",
+                    cur.display()
+                ));
+            }
         }
         let last = cur
             .components()
@@ -323,10 +338,96 @@ fn apply_track_hints(entry: &mut FsEntry, tracks: &[Track]) {
     entry.multi_group = audio_counts.values().any(|&c| c > 1);
 }
 
+/// Upper bound on the MKVs sampled per directory for track-signature hints.
+const MAX_PROBE_SAMPLES: usize = 8;
+
+/// Aggregated media statistics for one directory subtree.
+#[derive(Default)]
+struct DirAgg {
+    video_count: usize,
+    sub_count: usize,
+    size_bytes: u64,
+    audio_langs: Vec<String>,
+    sub_langs: Vec<String>,
+    /// Distinct track signatures of the sampled MKVs (deterministic order).
+    signatures: Vec<String>,
+}
+
+fn extension_lower(path: &Path) -> String {
+    path.extension()
+        .and_then(|e| e.to_str())
+        .map(|e| e.to_lowercase())
+        .unwrap_or_default()
+}
+
+/// Recursively aggregates media statistics under `dir`. Symlinks are skipped
+/// (they are never part of the aggregate) and every probed file is verified
+/// to stay inside the mount roots before `mkvmerge` touches it.
+fn collect_dir_aggregate(dir: &Path, roots: &[&MountRoot], agg: &mut DirAgg) {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    let mut paths: Vec<PathBuf> = entries.flatten().map(|e| e.path()).collect();
+    paths.sort();
+    for path in paths {
+        let Ok(md) = fs::symlink_metadata(&path) else {
+            continue;
+        };
+        if md.file_type().is_symlink() {
+            continue;
+        }
+        if md.is_dir() {
+            collect_dir_aggregate(&path, roots, agg);
+            continue;
+        }
+        agg.size_bytes += md.len();
+        let ext = extension_lower(&path);
+        if VIDEO_EXT.contains(&ext.as_str()) {
+            agg.video_count += 1;
+            if agg.signatures.len() < MAX_PROBE_SAMPLES
+                && resolve_in_roots(&path, roots).is_ok()
+            {
+                if let Ok(tracks) = get_tracks_info(&path.to_string_lossy()) {
+                    let sig = get_track_signature(&tracks);
+                    if !agg.signatures.contains(&sig) {
+                        agg.signatures.push(sig);
+                    }
+                    for t in &tracks {
+                        let lang = t
+                            .properties
+                            .as_ref()
+                            .and_then(|p| p.language.as_deref())
+                            .unwrap_or("und")
+                            .to_string();
+                        match t.track_type.as_str() {
+                            "audio" => {
+                                if !agg.audio_langs.contains(&lang) {
+                                    agg.audio_langs.push(lang);
+                                }
+                            }
+                            "subtitles" => {
+                                if !agg.sub_langs.contains(&lang) {
+                                    agg.sub_langs.push(lang);
+                                }
+                            }
+                            _ => {}
+                        }
+                    }
+                }
+            }
+        } else if SUB_EXT.contains(&ext.as_str()) {
+            agg.sub_count += 1;
+        }
+    }
+}
+
 /// Lists a directory inside the sandbox. `target` may be a root id or a path
-/// inside any mount root. MKV files are probed (at most 3 per folder, via the
-/// cached `mkvmerge` wrapper) for track hints; probe failures are tolerated
-/// and non-MKV files never fail the listing.
+/// inside any mount root. Directory entries report aggregated `video_count`,
+/// `sub_count`, `size_bytes`, language lists and `multi_group` (distinct
+/// track signatures across sampled MKVs); single-file entries carry a
+/// `detected_title` from the naming engine and `multi_group: false`. Every
+/// probed entry is verified to stay inside the mount roots first, probe
+/// failures are tolerated, and non-MKV files never fail the listing.
 pub fn list_directory(cfg: &WebConfig, target: &Path) -> Result<FsListResponse, String> {
     let roots = cfg.all_roots();
     let resolved = canonicalize_with_missing_tail(&resolve_target(target, &roots)?)?;
@@ -337,7 +438,6 @@ pub fn list_directory(cfg: &WebConfig, target: &Path) -> Result<FsListResponse, 
     }
 
     let mut entries: Vec<FsEntry> = Vec::new();
-    let mut mkv_paths: Vec<(String, PathBuf)> = Vec::new();
     for item in
         fs::read_dir(&resolved).map_err(|e| format!("cannot list {}: {}", resolved.display(), e))?
     {
@@ -352,7 +452,6 @@ pub fn list_directory(cfg: &WebConfig, target: &Path) -> Result<FsListResponse, 
         let name = item.file_name().to_string_lossy().to_string();
         let md = item.metadata().ok();
         let is_dir = md.as_ref().map(|m| m.is_dir()).unwrap_or(false);
-        let size_bytes = md.as_ref().map(|m| m.len()).unwrap_or(0);
         let modified_epoch = md
             .as_ref()
             .and_then(|m| m.modified().ok())
@@ -360,11 +459,11 @@ pub fn list_directory(cfg: &WebConfig, target: &Path) -> Result<FsListResponse, 
             .map(|d| d.as_secs())
             .unwrap_or(0);
 
-        entries.push(FsEntry {
+        let mut entry = FsEntry {
             name: name.clone(),
             path: path.to_string_lossy().to_string(),
             is_dir,
-            size_bytes,
+            size_bytes: md.as_ref().map(|m| m.len()).unwrap_or(0),
             modified_epoch,
             video_count: 0,
             sub_count: 0,
@@ -372,20 +471,37 @@ pub fn list_directory(cfg: &WebConfig, target: &Path) -> Result<FsListResponse, 
             sub_langs: Vec::new(),
             multi_group: false,
             detected_title: Some(stem_of(&name)),
-        });
-        if !is_dir && is_mkv_file(&name) {
-            mkv_paths.push((name, path));
-        }
-    }
+        };
 
-    // Probe at most 3 MKVs per folder; failures leave the hints empty.
-    mkv_paths.sort_by(|a, b| a.0.cmp(&b.0));
-    for (name, path) in mkv_paths.iter().take(3) {
-        if let Ok(tracks) = get_tracks_info(&path.to_string_lossy()) {
-            if let Some(entry) = entries.iter_mut().find(|e| e.name == *name) {
-                apply_track_hints(entry, &tracks);
+        if is_dir {
+            let mut agg = DirAgg::default();
+            collect_dir_aggregate(&path, &roots, &mut agg);
+            entry.video_count = agg.video_count;
+            entry.sub_count = agg.sub_count;
+            entry.size_bytes = agg.size_bytes;
+            entry.audio_langs = agg.audio_langs;
+            entry.sub_langs = agg.sub_langs;
+            entry.multi_group = agg.signatures.len() > 1;
+        } else if resolve_in_roots(&path, &roots).is_ok() {
+            // Containment is verified before probing so a symlinked entry can
+            // never leak track info (or tool invocations) outside the roots.
+            let detected = detect_media_metadata(&[path.to_string_lossy().to_string()]);
+            entry.detected_title = Some(
+                detected
+                    .first()
+                    .map(|h| h.title.clone())
+                    .unwrap_or_else(|| stem_of(&name)),
+            );
+            if is_mkv_file(&name) {
+                if let Ok(tracks) = get_tracks_info(&path.to_string_lossy()) {
+                    apply_track_hints(&mut entry, &tracks);
+                    // A single file can never split into multiple groups.
+                    entry.multi_group = false;
+                }
             }
         }
+
+        entries.push(entry);
     }
 
     entries.sort_by(|a, b| {
@@ -400,13 +516,11 @@ pub fn list_directory(cfg: &WebConfig, target: &Path) -> Result<FsListResponse, 
     })
 }
 
-/// Creates a new directory inside a source or destination mount.
+/// Creates a new directory inside the destination mount only. Writes are
+/// restricted to `dest_root` (C-14 / ADR-0007) so output folders can never
+/// target read-only source mounts.
 pub fn create_directory(cfg: &WebConfig, parent: &Path, name: &str) -> Result<PathBuf, String> {
-    let roots: Vec<&MountRoot> = cfg
-        .source_roots
-        .iter()
-        .chain(std::iter::once(&cfg.dest_root))
-        .collect();
+    let roots: Vec<&MountRoot> = vec![&cfg.dest_root];
     let candidate = resolve_new_child_in_roots(parent, name, &roots)?;
     if candidate.exists() {
         return Err(format!("already exists: {}", candidate.display()));
@@ -613,6 +727,24 @@ mod tests {
     }
 
     #[test]
+    fn resolve_rejects_dangling_symlinks() {
+        let f = fixture();
+        let src = &f.cfg.source_roots[0].path;
+        // A symlink whose target does not exist must not be re-joined onto a
+        // missing tail and pass the containment check.
+        let link = src.join("dangle");
+        std::os::unix::fs::symlink(f.root.join("nowhere"), &link).unwrap();
+        let err = resolve_in_roots(&link.join("secret.mkv"), &roots(&f.cfg)).unwrap_err();
+        assert!(
+            err.to_lowercase().contains("symlink"),
+            "{}",
+            err
+        );
+        let err = resolve_in_roots(&link, &roots(&f.cfg)).unwrap_err();
+        assert!(err.to_lowercase().contains("symlink"), "{}", err);
+    }
+
+    #[test]
     fn resolve_allows_symlink_staying_inside_root() {
         let f = fixture();
         let src = &f.cfg.source_roots[0].path;
@@ -648,12 +780,14 @@ mod tests {
     // --- create_directory ----------------------------------------------------
 
     #[test]
-    fn create_directory_inside_dest_and_source() {
+    fn create_directory_is_restricted_to_dest_root() {
         let f = fixture();
         let created = create_directory(&f.cfg, &f.cfg.dest_root.path, "output").unwrap();
         assert!(created.is_dir());
-        let created2 = create_directory(&f.cfg, &f.cfg.source_roots[0].path, "incoming").unwrap();
-        assert!(created2.is_dir());
+        // Writes into read-only source mounts are rejected (C-14 / ADR-0007).
+        let err = create_directory(&f.cfg, &f.cfg.source_roots[0].path, "incoming").unwrap_err();
+        assert!(err.to_lowercase().contains("outside"), "{}", err);
+        assert!(!f.cfg.source_roots[0].path.join("incoming").exists());
     }
 
     #[test]
@@ -829,7 +963,8 @@ mod tests {
         assert_eq!(mkv.sub_count, 1);
         assert_eq!(mkv.audio_langs, vec!["eng".to_string()]);
         assert_eq!(mkv.sub_langs, vec!["ita".to_string()]);
-        assert!(mkv.multi_group);
+        // A single file entry can never span multiple track groups.
+        assert!(!mkv.multi_group);
         assert_eq!(mkv.detected_title.as_deref(), Some("show"));
     }
 

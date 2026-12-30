@@ -48,6 +48,11 @@ pub struct GroupTrackSelection {
     /// Generic track specs for multiple-selection prompts.
     #[serde(default)]
     pub keep: Vec<String>,
+    /// Set when the user explicitly unchecked every audio/subtitle track:
+    /// `stream_manager` then removes all tracks (`"n"`) instead of keeping
+    /// everything (`""`).
+    #[serde(default)]
+    pub keep_explicit_empty: bool,
     /// Audio-only track specs for multiple-selection prompts.
     #[serde(default)]
     pub audio: Vec<String>,
@@ -229,7 +234,7 @@ impl WebJobBridge {
         } else {
             None
         };
-        match key.and_then(|k| sel.singles.get(k)) {
+        let answer = match key.and_then(|k| sel.singles.get(k)) {
             Some(spec) => sanitize_single(&resolve_track_spec(spec, tracks, false), tracks),
             None => {
                 if allow_empty {
@@ -238,7 +243,14 @@ impl WebJobBridge {
                     first_track_id(tracks)
                 }
             }
+        };
+        // An unknown/empty single answer must never wedge
+        // `select_track_interactive` (which loops on empty answers): fall
+        // back to the first available track unless empty is allowed.
+        if answer.is_empty() && !allow_empty {
+            return first_track_id(tracks);
         }
+        answer
     }
 
     fn answer_multiple(
@@ -275,7 +287,10 @@ impl WebJobBridge {
     /// Remembers which tracks the upcoming metadata prompts will cover, in
     /// the order `parse_track_selection` iterates them.
     fn record_pending_meta_ids(&self, answer: &str, tracks: &[Value]) {
-        let mut pending = self.pending_meta_ids.lock().unwrap();
+        let mut pending = self
+            .pending_meta_ids
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         pending.clear();
         match answer.trim() {
             "" => {
@@ -298,7 +313,11 @@ impl WebJobBridge {
     }
 
     fn answer_metadata(&self, sel: &GroupTrackSelection) -> String {
-        let pending_id = self.pending_meta_ids.lock().unwrap().pop_front();
+        let pending_id = self
+            .pending_meta_ids
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .pop_front();
         match self.take_metadata_edit(sel, pending_id) {
             Some(edit) => metadata_answer_json(&edit),
             None => String::new(),
@@ -315,7 +334,10 @@ impl WebJobBridge {
                 return Some(edit.clone());
             }
         }
-        let mut cursor = self.meta_positional_cursor.lock().unwrap();
+        let mut cursor = self
+            .meta_positional_cursor
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         if let Some(edit) = sel
             .metadata_edits
             .iter()
@@ -479,6 +501,11 @@ fn first_track_id(tracks: &[Value]) -> String {
 /// specs win; when only one side is given the other side keeps everything;
 /// `keep` adds extra tracks. Mirrors the CLI semantics.
 fn stream_manager_keep(sel: &GroupTrackSelection, tracks: &[Value]) -> String {
+    // An explicit empty selection (all tracks unchecked) removes everything;
+    // an unspecified selection keeps everything.
+    if sel.keep_explicit_empty || sel.keep == vec!["none".to_string()] {
+        return "n".to_string();
+    }
     let mut kept: Vec<String> = Vec::new();
     let audio_specified = !sel.audio.is_empty();
     let subs_specified = !sel.subs.is_empty();
@@ -1372,8 +1399,10 @@ pub(crate) mod tests {
                 ..Default::default()
             },
         );
-        // An unresolvable spec must degrade to empty (feature picks track 0 /
-        // leaves the flag untouched) instead of looping or failing.
+        // An unresolvable spec must degrade to the first available track
+        // instead of looping or failing: `select_track_interactive` retries
+        // forever on empty answers, so the bridge never returns one when the
+        // prompt disallows empty.
         let answer = bridge.resolve_answer(
             "Select REFERENCE Audio Track (in sync with video)",
             "single",
@@ -1382,7 +1411,7 @@ pub(crate) mod tests {
             "Batch 1/1",
             &probe_values()[..2],
         );
-        assert_eq!(answer, "");
+        assert_eq!(answer, "1");
     }
 
     // --- sync_preview -------------------------------------------------------------

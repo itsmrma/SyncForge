@@ -172,7 +172,7 @@ Shared DTOs (`PathsInput`, `RunResult`, `Track`, `ToolStatus`) are defined in [D
 |---|---|
 | Server | `syncforge-web` (axum + tokio, Cargo `web` feature), listening on `0.0.0.0:<SYNCFORGE_PORT>` (default `8080`) |
 | URL layout | PWA bundle served under `SYNCFORGE_BASE_PATH` (default `/`); JSON API under `<base_path>/api/...`; events over `<base_path>/api/events` (WebSocket) |
-| Payloads | JSON with `camelCase` fields for HTTP DTOs; WebSocket frames are tagged with `"type"` in `snake_case` (`queue_snapshot`, `job_updated`, `job_progress`, `job_log`) |
+| Payloads | JSON with `camelCase` fields for HTTP DTOs; WebSocket frames are tagged with `"type"` and carry `snake_case` payload fields (`queue_snapshot`, `job_updated`, `job_progress`, `job_log`). The OpenSubtitles proxy responses additionally emit `snake_case` aliases (`output_path`, `file_id`, ...) alongside the `camelCase` fields for client compatibility |
 | Auth | When `SYNCFORGE_PASSWORD` is set, every `/api` route requires the `syncforge_session` cookie (see C-14); otherwise the server is open on the private network |
 | Concurrency | `POST /api/jobs` enqueues into the sequential `JobQueue`; the worker runs exactly one `Api::run_module` task at a time, preserving the `run_lock` admission semantics (see C-01) |
 | Error format | `400` with `{ "status": 400, "error": "<message>" }` for sandbox/validation failures, `401` with `{ "status": 401, "error": "authentication required" }` when auth is required and the session cookie is missing or invalid, `404`/`405`/`500` per Axum defaults |
@@ -192,7 +192,7 @@ Shared DTOs (`JobSpec`, `JobRecord`, `Preset`, `NamingOptions`, `NamingPreview`,
   - `POST /inspect/analyze` (`{ path }`) — track/media analysis for the wizard
   - `POST /match` (`{ target, source, source_kind? }`) — episode pairing preview
   - `POST /naming/preview` — renamed output layout (see C-15)
-  - `POST /subtitles/upload` — multipart subtitle upload into `<config_dir>/temp_uploads` (extension- and size-limited)
+  - `POST /subtitles/upload` — multipart subtitle upload into `<config_dir>/uploads` (extension- and size-limited; the legacy `<config_dir>/temp_uploads` directory is still accepted). Paths listed in `JobSpec.uploads` are removed once the job reaches a terminal state
   - `POST /opensubtitles/search`, `POST /opensubtitles/download` — server-side OpenSubtitles REST v1 proxy
   - `GET /jobs`, `POST /jobs` (`JobSpec`), `GET /jobs/{id}`, `POST /jobs/{id}/cancel` — queue lifecycle
   - `GET /events` — WebSocket event stream
@@ -210,15 +210,15 @@ Shared DTOs (`JobSpec`, `JobRecord`, `Preset`, `NamingOptions`, `NamingPreview`,
 
 - **Sandbox:** every user-supplied path is canonicalized inside the configured mount roots (`SYNCFORGE_SOURCE_DIRS` source mounts + `SYNCFORGE_DEST_DIR` destination). Parent traversal (`..`), absolute paths outside the roots, and symlink escapes are rejected; symlinks resolving inside a root are allowed. Mount roots themselves can never be deleted.
 - **Source cleanup:** `POST /fs/delete-source` deletes only files/directories inside source mounts, requires `confirmed: true`, and refuses destination-mount paths; writes are restricted to the destination mount and `SYNCFORGE_CONFIG_DIR`.
-- **Auth cookie:** when `SYNCFORGE_PASSWORD` is non-empty, `POST /auth/login` (`{ password }`) verifies the password with a constant-time HMAC-SHA256 check and responds `Set-Cookie: syncforge_session=<hex token>; Path=/; HttpOnly; SameSite=Lax; Max-Age=2592000` (plus `Secure` when the request is HTTPS-aware). The token is an HMAC-SHA256 value deterministically derived from the password, so sessions survive restarts without server-side storage. `POST /auth/logout` expires the cookie (`Max-Age=0`). Unauthenticated `/api` requests receive `401` with `{ "status": 401, "error": "authentication required" }`; `GET /auth/status` reports `{ authRequired, authenticated }`; a wrong password on login returns `401` with `{ "error": "invalid password" }`.
+- **Auth cookie:** when `SYNCFORGE_PASSWORD` is non-empty, `POST /auth/login` (`{ password }`) verifies the password with a constant-time HMAC-SHA256 check and responds `Set-Cookie: syncforge_session=<exp_unix>.<hmac_hex>; Path=/; HttpOnly; SameSite=Lax; Max-Age=2592000` (plus `Secure` when the request is HTTPS-aware). The token embeds its Unix expiry and an HMAC-SHA256 signature over that expiry, keyed by a signing key deterministically derived from the password; verification is constant-time and enforces `now <= exp_unix`, so sessions survive restarts without server-side storage but expire on their own after 30 days. `POST /auth/logout` expires the cookie (`Max-Age=0`, emitted with `Secure` under the same TLS-aware conditions as the login cookie). Unauthenticated `/api` requests receive `401` with `{ "status": 401, "error": "authentication required" }`; `GET /auth/status` reports `{ authRequired, authenticated }`; a wrong password on login returns `401` with `{ "error": "invalid password" }`.
 - **Requirements:** FR-16, FR-18
 
 ### 3.5 C-15 - Radarr and Sonarr Naming and Collision Contract
 
-- **Request:** `POST /api/naming/preview` with `{ dest_category, files: string[], naming?: NamingOptions, collision_policy?: "overwrite" | "skip" | "suffix" }` (default policy `suffix`). All paths are sandbox-resolved; paths outside the destination/source mounts return `400`.
-- **Response:** `NamingPreview { folder_path, folder_exists, files: NamingFilePreview[], collisions }` where each `NamingFilePreview` carries `{ orig_path, orig_name, out_name, collision }`.
+- **Request:** `POST /api/naming/preview` with the camelCase body `{ destCategory, files: string[], naming?: NamingOptions, collisionPolicy?: "overwrite" | "skip" | "suffix" }` (default policy `suffix`). All paths are sandbox-resolved; paths outside the destination/source mounts return `400`.
+- **Response:** `NamingPreview { folderPath, folderExists, files: NamingFilePreview[], collisions }` where each `NamingFilePreview` carries `{ origPath, origName, outName, collision }`.
 - **Layouts:** movies render as `<Title> (<Year>)/<Title> (<Year>)[ <QualityTags>].mkv` (year omitted when blank); series render as `<Title>/Season <SS>/<Title> - S<SS>E<EE>[ <QualityTags>].mkv` with zero-padded numbering, avoiding double-nesting when the category folder already ends with that season. `save_directly` skips the subfolder; `enabled: false` preserves original names.
-- **Collisions:** `overwrite` replaces the target, `skip` leaves the existing file untouched, `suffix` appends a unique suffix (UUID-based) so no existing file is ever silently replaced; applied moves use copy-then-rename atomicity.
+- **Collisions:** `overwrite` replaces the target, `skip` leaves the existing file untouched, `suffix` appends a deterministic counter suffix ` (1)`, ` (2)`, ... before the file extension until the target path is free, so no existing file is ever silently replaced; applied moves use copy-then-rename atomicity.
 - **Requirements:** FR-17
 
 ### 3.6 C-16 - Docker Container Env and Health Contract
@@ -236,7 +236,7 @@ Shared DTOs (`JobSpec`, `JobRecord`, `Preset`, `NamingOptions`, `NamingPreview`,
 | `SYNCFORGE_PASSWORD` | unset | Enables session-cookie auth when non-empty |
 | `PUID` / `PGID` / `UMASK` | `1000` / `1000` / `022` | Entrypoint privilege alignment |
 
-- **Health:** `HEALTHCHECK` probes `GET http://127.0.0.1:${SYNCFORGE_PORT}/api/health` every 30 s (5 s timeout, 15 s start period, 3 retries).
-- **Entrypoint:** runs as root when needed, applies `UMASK`, creates/aligns the `PUID`/`PGID` user and group, `chown`s `/config`, then drops privileges via `gosu` and execs `syncforge-web`; already-non-root containers skip the `gosu` hop. Graceful shutdown on `SIGINT`/`SIGTERM`.
-- **Runtime image:** slim Debian base containing only the media tooling (`mkvtoolnix`, `ffmpeg`, `python3` + `ffsubsync`, `ca-certificates`, `curl`, `gosu`) — no GUI/WebKit libraries.
+- **Health:** `HEALTHCHECK` probes `GET http://127.0.0.1:${SYNCFORGE_PORT}${SYNCFORGE_BASE_PATH}/api/health` (the base path is normalized to a `/.../` prefix, so an empty or root base path probes `/api/health`) every 30 s (5 s timeout, 15 s start period, 3 retries).
+- **Entrypoint:** runs as root when needed, applies `UMASK`, creates the `SYNCFORGE_CONFIG_DIR` (default `/config`) plus the media mount directories, aligns the `PUID`/`PGID` user and group (reusing an existing account for the UID as-is — its primary group is never mutated — and only creating the dedicated `syncforge` account when the UID is free), `chown`s the config directory, exports a writable `HOME` inside it, then drops privileges via `gosu` and execs `syncforge-web`; already-non-root containers skip the `gosu` hop and fall back to a writable `HOME` when the runtime set none. Graceful shutdown on `SIGINT`/`SIGTERM`.
+- **Runtime image:** slim Debian base containing only the media tooling (`mkvtoolnix`, `ffmpeg`, `python3` + `ffsubsync` — compiled with temporary `build-essential`/`python3-dev` build dependencies that are purged in the same layer, `ca-certificates`, `curl`, `gosu`) — no GUI/WebKit libraries.
 - **Requirements:** FR-15, FR-18, QR-06

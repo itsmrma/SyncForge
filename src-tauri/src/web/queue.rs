@@ -94,7 +94,7 @@ pub struct JobSpec {
     pub naming: NamingOptions,
     #[serde(default = "default_collision_policy")]
     pub collision_policy: CollisionPolicy,
-    /// Temporary upload paths (inside `<config_dir>/temp_uploads`) removed
+    /// Temporary upload paths (inside `<config_dir>/uploads`) removed
     /// once the job reaches a terminal state.
     #[serde(default)]
     pub uploads: Vec<String>,
@@ -317,11 +317,45 @@ fn is_within(child: &Path, parent: &Path) -> bool {
     canon_child.starts_with(canon_parent)
 }
 
+/// Known module output suffixes appended to staged file names. Stripping them
+/// recovers the original source file name the naming preview was computed
+/// from, so placed outputs match `/api/naming/preview` exactly.
+const MODULE_OUTPUT_SUFFIXES: [&str; 5] = ["_mod", "_final", "_merged", "_synced", "_subbed"];
+
+/// Maps a staged output file back to the source name used for naming: the
+/// path relative to the staging directory with one known module suffix
+/// (`_mod`, `_final`, `_merged`, `_synced`, `_subbed`) stripped from the file
+/// stem. Relative structure is preserved so `naming.enabled == false` keeps
+/// the original relative file names.
+fn unstage_source_name(staging: &Path, staged: &Path) -> String {
+    let rel = staged.strip_prefix(staging).unwrap_or(staged);
+    let text = rel.to_string_lossy().to_string();
+    let path = Path::new(&text);
+    let stem = path
+        .file_stem()
+        .map(|s| s.to_string_lossy().to_string())
+        .unwrap_or_else(|| text.clone());
+    let stripped: &str = MODULE_OUTPUT_SUFFIXES
+        .iter()
+        .find_map(|suffix| stem.strip_suffix(suffix))
+        .unwrap_or(&stem);
+    let rebuilt = match path.extension() {
+        Some(ext) => format!("{}.{}", stripped, ext.to_string_lossy()),
+        None => stripped.to_string(),
+    };
+    match text.rsplit_once('/') {
+        Some((dir, _)) => format!("{}/{}", dir, rebuilt),
+        None => rebuilt,
+    }
+}
+
 /// Moves every staged output file into its final library location.
 ///
-/// Each file is previewed individually so multi-season batches land in the
-/// right `Season XX` folders; collisions follow `policy` (`Skip` deletes the
-/// staged file, `Overwrite`/`Suffix` place it via [`atomic_move_file`]).
+/// Each file is previewed individually (via its de-suffixed source name) so
+/// multi-season batches land in the right `Season XX` folders and placed file
+/// names match `/api/naming/preview`; collisions follow `policy` (`Skip`
+/// deletes the staged file, `Overwrite`/`Suffix` place it via
+/// [`atomic_move_file`]).
 pub(crate) fn apply_naming_outputs(
     staging: &Path,
     dest_category: &str,
@@ -331,7 +365,7 @@ pub(crate) fn apply_naming_outputs(
     let files = list_files_recursive(staging);
     let mut moved = 0;
     for file in &files {
-        let src = file.to_string_lossy().to_string();
+        let src = unstage_source_name(staging, file);
         let preview = compute_naming_preview(dest_category, &[src.clone()], naming, policy);
         let entry = preview
             .files
@@ -369,10 +403,13 @@ pub(crate) fn cleanup_job_artifacts(config_dir: &Path, spec: &JobSpec, staging: 
     } else if !spec.output.trim().is_empty() {
         remove_part_files(Path::new(spec.output.trim()));
     }
+    // Both the unified `<config_dir>/uploads` directory and the legacy
+    // `temp_uploads` directory are cleaned so no upload ever survives a job.
+    let uploads_dir = config_dir.join("uploads");
     let temp_dir = config_dir.join("temp_uploads");
     for upload in &spec.uploads {
         let path = Path::new(upload);
-        if is_within(path, &temp_dir) {
+        if is_within(path, &uploads_dir) || is_within(path, &temp_dir) {
             let _ = fs::remove_file(path);
         }
     }
@@ -498,6 +535,14 @@ impl JobQueue {
             });
     }
 
+    /// Cooperative shutdown hook invoked from `syncforge-web.rs` on
+    /// SIGINT/SIGTERM: cancels the currently running job so its worker
+    /// unwinds through `check_cancelled` and cleans up partial artifacts
+    /// before the process exits.
+    pub fn shutdown(&self) {
+        self.api.stop_task();
+    }
+
     pub fn enqueue(&self, spec: JobSpec) -> Result<JobRecord, String> {
         let canonical = normalize_module_id(&spec.module)
             .ok_or_else(|| format!("unknown module: '{}'", spec.module))?;
@@ -521,7 +566,7 @@ impl JobQueue {
         };
 
         {
-            let mut jobs = self.state.lock().unwrap();
+            let mut jobs = self.state.lock().unwrap_or_else(|e| e.into_inner());
             jobs.push(record.clone());
             trim_history(&mut jobs);
             let snapshot = jobs.clone();
@@ -541,13 +586,13 @@ impl JobQueue {
     }
 
     pub fn list(&self) -> Vec<JobRecord> {
-        self.state.lock().unwrap().clone()
+        self.state.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
     pub fn get(&self, id: &str) -> Option<JobRecord> {
         self.state
             .lock()
-            .unwrap()
+            .unwrap_or_else(|e| e.into_inner())
             .iter()
             .find(|j| j.id == id)
             .cloned()
@@ -558,7 +603,7 @@ impl JobQueue {
     /// by the worker once `run_module` unwinds.
     pub fn cancel(&self, id: &str) -> Result<JobRecord, String> {
         let job = {
-            let mut jobs = self.state.lock().unwrap();
+            let mut jobs = self.state.lock().unwrap_or_else(|e| e.into_inner());
             let pos = jobs
                 .iter()
                 .position(|j| j.id == id)
@@ -599,7 +644,7 @@ impl JobQueue {
     /// broadcasts it.
     pub fn append_log(&self, job_id: &str, line: &str) {
         {
-            let mut jobs = self.state.lock().unwrap();
+            let mut jobs = self.state.lock().unwrap_or_else(|e| e.into_inner());
             if let Some(job) = jobs.iter_mut().find(|j| j.id == job_id) {
                 job.logs.push(line.to_string());
                 if job.logs.len() > MAX_LOG_LINES {
@@ -625,7 +670,7 @@ impl JobQueue {
         percent: f64,
     ) {
         {
-            let mut jobs = self.state.lock().unwrap();
+            let mut jobs = self.state.lock().unwrap_or_else(|e| e.into_inner());
             if let Some(job) = jobs.iter_mut().find(|j| j.id == job_id) {
                 job.current_file = current_file.to_string();
                 job.file_index = file_index;
@@ -647,7 +692,7 @@ impl JobQueue {
 
     fn take_next_queued(&self) -> Option<JobRecord> {
         let (taken, snapshot) = {
-            let mut jobs = self.state.lock().unwrap();
+            let mut jobs = self.state.lock().unwrap_or_else(|e| e.into_inner());
             let pos = jobs.iter().position(|j| j.status == JobStatus::Queued)?;
             let mut job = jobs[pos].clone();
             job.status = JobStatus::Running;
@@ -712,7 +757,24 @@ impl JobQueue {
                 .map(|p| p.to_string_lossy().to_string())
                 .unwrap_or_else(|| job.spec.output.clone()),
         };
-        let settings = job.spec.settings.clone();
+        // Merge the persisted shared `config.json` underneath the job's own
+        // settings so `auto_audio`/`auto_subs`/`max_offset`/`opus_*` defaults
+        // apply to headless jobs. GUI-only behaviors are forced off and the
+        // `default_output_dir` path override is dropped (it would bypass the
+        // sandbox-validated output paths).
+        let mut settings = job.spec.settings.clone();
+        if let Ok(raw) = fs::read_to_string(self.config_dir.join("config.json")) {
+            if let Ok(Value::Object(persisted)) = serde_json::from_str::<Value>(&raw) {
+                if let Some(obj) = settings.as_object_mut() {
+                    for (key, value) in persisted {
+                        obj.entry(key).or_insert(value);
+                    }
+                    obj.remove("default_output_dir");
+                    obj.insert("notify_on_finish".to_string(), json!(false));
+                    obj.insert("preview_mpv".to_string(), json!(false));
+                }
+            }
+        }
         let module = job.spec.module.clone();
         let options = job.spec.options.clone();
         let api = self.api.clone();
@@ -786,7 +848,7 @@ impl JobQueue {
         output_dir: Option<String>,
     ) {
         let updated = {
-            let mut jobs = self.state.lock().unwrap();
+            let mut jobs = self.state.lock().unwrap_or_else(|e| e.into_inner());
             let Some(job) = jobs.iter_mut().find(|j| j.id == job_id) else {
                 return;
             };
@@ -802,7 +864,7 @@ impl JobQueue {
             job.updated_at = now_ms();
             job.clone()
         };
-        let snapshot = self.state.lock().unwrap().clone();
+        let snapshot = self.state.lock().unwrap_or_else(|e| e.into_inner()).clone();
         if let Err(e) = persist_jobs(&self.config_dir, &snapshot) {
             self.append_log(job_id, &format!("[Queue] cannot persist job state: {}", e));
         }

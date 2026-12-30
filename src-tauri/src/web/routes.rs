@@ -17,10 +17,11 @@ use axum::extract::DefaultBodyLimit;
 use axum::extract::Multipart;
 use axum::extract::Path as AxumPath;
 use axum::extract::Query;
+use axum::extract::Request;
 use axum::extract::State;
-use axum::http::header::{HeaderMap, CONTENT_TYPE, SET_COOKIE};
+use axum::http::header::{HeaderMap, CONTENT_TYPE, LOCATION, SET_COOKIE};
 use axum::http::{HeaderValue, StatusCode, Uri};
-use axum::middleware;
+use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, post};
 use axum::Json;
@@ -33,8 +34,7 @@ use uuid::Uuid;
 
 use crate::core::config::VIDEO_EXT;
 use crate::core::opensubtitles::{
-    download_subtitle, mask_secret, resolve_credentials, search_subtitles, DownloadParams,
-    SearchParams,
+    download_subtitle, mask_secret, search_subtitles, DownloadParams, SearchParams,
 };
 use crate::core::processes::check_all_tools;
 use crate::ui::backend::Api;
@@ -135,12 +135,40 @@ pub fn build_router(state: AppState) -> Router {
         // The nested wildcard fallback cannot match the bare base path with a
         // trailing slash (`/app/`), so an outer catch-all serves the SPA entry
         // point for requests under the base path and 404s everything else.
+        // The bare base path itself (`/app`) 308-redirects to `/app/` so the
+        // PWA's relative asset URLs (`./assets/...`) resolve correctly.
         Router::new()
             .nest(&base_path, app)
             .fallback(spa_root_or_not_found)
+            .layer(middleware::from_fn_with_state(
+                state.clone(),
+                base_path_redirect,
+            ))
     };
 
     router.with_state(state)
+}
+
+/// Redirects a bare base-path request (`/app`) to its trailing-slash form
+/// (`/app/`) with `308 Permanent Redirect`, preserving the method.
+async fn base_path_redirect(
+    State(state): State<AppState>,
+    req: Request,
+    next: Next,
+) -> Response {
+    let base = state.config.base_path.trim_end_matches('/');
+    if !base.is_empty() && req.uri().path() == base {
+        match HeaderValue::from_str(&format!("{}/", base)) {
+            Ok(location) => (
+                StatusCode::PERMANENT_REDIRECT,
+                [(LOCATION, location)],
+            )
+                .into_response(),
+            Err(_) => next.run(req).await,
+        }
+    } else {
+        next.run(req).await
+    }
 }
 
 /// Catch-all for base-path deployments: serves the SPA entry point for the
@@ -262,28 +290,71 @@ fn infer_source_kind(source: &Path) -> &'static str {
 }
 
 /// Validates every user-supplied path of a job spec inside the sandbox and
-/// replaces each with its canonical form. Upload paths must live inside the
-/// server-managed upload directories (`uploads`/`temp_uploads` under the
-/// config dir).
+/// replaces each with its canonical form.
+///
+/// - Read-write paths (`output`, `dest_category`) are restricted to the
+///   destination mount root (C-14 / ADR-0007): muxed outputs can never target
+///   read-only source mounts.
+/// - Read/browse paths (`video`, `sub`) may live in any mount root; for
+///   `sync_subs`, `sub` may additionally live in the managed upload directory.
+/// - Every matcher pair `(target, source)` is sandbox-validated the same way
+///   (`source` may be an uploaded subtitle for `sync_subs`), so arbitrary host
+///   paths can never reach `mkvmerge`/`ffmpeg`/`ffsubsync`.
+/// - Upload paths must be canonical, existing regular files inside the
+///   server-managed upload directories (`uploads`/`temp_uploads`).
+/// - The `default_output_dir` settings override is stripped: it would bypass
+///   sandbox validation inside `Api::run_module`.
 fn validate_job_spec(state: &AppState, spec: &mut JobSpec) -> Result<(), String> {
-    for field in [
-        &mut spec.video,
-        &mut spec.sub,
-        &mut spec.output,
-        &mut spec.dest_category,
-    ] {
+    let module = crate::cli::normalize_module_id(&spec.module)
+        .ok_or_else(|| format!("unknown module: '{}'", spec.module))?;
+    spec.module = module.to_string();
+
+    for field in [&mut spec.output, &mut spec.dest_category] {
         let trimmed = field.trim();
         if trimmed.is_empty() {
             continue;
         }
-        let resolved = sandbox_path(state, trimmed)?;
+        let resolved =
+            resolve_in_roots(Path::new(trimmed), &[&state.config.dest_root])?;
         *field = resolved.to_string_lossy().to_string();
     }
 
-    let config_dir = fs::canonicalize(&state.config.config_dir)
-        .unwrap_or_else(|_| state.config.config_dir.clone());
-    let uploads_dir = config_dir.join("uploads");
-    let temp_dir = config_dir.join("temp_uploads");
+    for field in [&mut spec.video, &mut spec.sub] {
+        let trimmed = field.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        match sandbox_path(state, trimmed) {
+            Ok(resolved) => *field = resolved.to_string_lossy().to_string(),
+            Err(e) => {
+                // `sync_subs` subtitles may come from the managed upload dir.
+                if module == "sync_subs" && is_managed_upload(state, trimmed) {
+                    continue;
+                }
+                return Err(e);
+            }
+        }
+    }
+
+    let uploads_dir = managed_uploads_dir(state);
+    let temp_dir = state.config.config_dir.join("temp_uploads");
+    for pair in &mut spec.options.pairs {
+        let target = sandbox_path(state, &pair.0)?;
+        let source = match sandbox_path(state, &pair.1) {
+            Ok(resolved) => resolved,
+            Err(e) => {
+                if module == "sync_subs" && is_managed_upload(state, &pair.1) {
+                    fs::canonicalize(Path::new(&pair.1))
+                        .map_err(|_| format!("pair source not found: {}", pair.1))?
+                } else {
+                    return Err(e);
+                }
+            }
+        };
+        pair.0 = target.to_string_lossy().to_string();
+        pair.1 = source.to_string_lossy().to_string();
+    }
+
     for upload in &spec.uploads {
         let canonical = fs::canonicalize(Path::new(upload))
             .map_err(|e| format!("upload not found or unreadable: {} ({})", upload, e))?;
@@ -293,8 +364,36 @@ fn validate_job_spec(state: &AppState, spec: &mut JobSpec) -> Result<(), String>
                 upload
             ));
         }
+        if !canonical.is_file() {
+            return Err(format!("upload is not a regular file: {}", upload));
+        }
+    }
+
+    // The desktop `default_output_dir` override must never reach
+    // `Api::run_module` from a web job.
+    if let Some(obj) = spec.settings.as_object_mut() {
+        obj.remove("default_output_dir");
     }
     Ok(())
+}
+
+/// Canonical `<config_dir>` path used for managed upload directories.
+fn managed_uploads_dir(state: &AppState) -> PathBuf {
+    fs::canonicalize(&state.config.config_dir)
+        .unwrap_or_else(|_| state.config.config_dir.clone())
+        .join("uploads")
+}
+
+/// True when `path` is an existing regular file inside the managed upload
+/// directories (`<config_dir>/uploads` and the legacy `temp_uploads`).
+fn is_managed_upload(state: &AppState, path: &str) -> bool {
+    let Ok(canonical) = fs::canonicalize(Path::new(path)) else {
+        return false;
+    };
+    let uploads_dir = managed_uploads_dir(state);
+    let temp_dir = state.config.config_dir.join("temp_uploads");
+    (canonical.starts_with(&uploads_dir) || canonical.starts_with(&temp_dir))
+        && canonical.is_file()
 }
 
 // --- health & mounts -----------------------------------------------------------
@@ -365,8 +464,8 @@ async fn auth_login(
     }
 }
 
-async fn auth_logout(State(state): State<AppState>) -> Response {
-    match HeaderValue::from_str(&state.auth.logout_cookie_value()) {
+async fn auth_logout(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    match HeaderValue::from_str(&state.auth.logout_cookie_value(is_secure_request(&headers))) {
         Ok(cookie) => (StatusCode::OK, [(SET_COOKIE, cookie)], Json(json!({ "status": "ok" })))
             .into_response(),
         Err(_) => Json(json!({ "status": "ok" })).into_response(),
@@ -599,18 +698,52 @@ struct OsSearchRequest {
     user_token: Option<String>,
 }
 
+/// Resolves OpenSubtitles credentials for the web backend: explicit request
+/// override, then the shared `<config_dir>/config.json` secrets, then the
+/// environment variables. Unlike the desktop `resolve_credentials`, this
+/// never reads the desktop user config directory.
+fn web_credentials(
+    config_dir: &Path,
+    api_key: Option<&str>,
+    token: Option<&str>,
+) -> (Option<String>, Option<String>) {
+    let normalize = |s: &str| -> Option<String> {
+        let t = s.trim();
+        if t.is_empty() {
+            None
+        } else {
+            Some(t.to_string())
+        }
+    };
+    let cfg = load_settings(config_dir);
+    let from_cfg = |key: &str| cfg.get(key).and_then(|v| v.as_str()).and_then(normalize);
+    let from_env = |key: &str| std::env::var(key).ok().and_then(|v| normalize(&v));
+    let key = api_key
+        .and_then(normalize)
+        .or_else(|| from_cfg("opensubtitles_api_key"))
+        .or_else(|| from_env("OPENSUBTITLES_API_KEY"));
+    let user = token
+        .and_then(normalize)
+        .or_else(|| from_cfg("opensubtitles_token"))
+        .or_else(|| from_env("OPENSUBTITLES_TOKEN"));
+    (key, user)
+}
+
 async fn os_search(State(state): State<AppState>, Json(body): Json<OsSearchRequest>) -> Response {
-    // Validate an optional file path inside the sandbox before hashing it.
-    if let Some(file_path) = optional_trimmed(body.file_path.clone()) {
-        if let Err(e) = sandbox_path(&state, &file_path) {
-            return bad_request(e);
+    // Validate an optional file path inside the sandbox and hand the
+    // canonical path to the hash lookup (never the raw user string).
+    let mut file_path: Option<String> = None;
+    if let Some(raw) = optional_trimmed(body.file_path.clone()) {
+        match sandbox_path(&state, &raw) {
+            Ok(resolved) => file_path = Some(resolved.to_string_lossy().to_string()),
+            Err(e) => return bad_request(e),
         }
     }
     let (api_key, user_token) =
-        resolve_credentials(body.api_key.as_deref(), body.user_token.as_deref());
+        web_credentials(&state.config.config_dir, body.api_key.as_deref(), body.user_token.as_deref());
     let params = SearchParams {
         query: body.query,
-        file_path: body.file_path,
+        file_path,
         imdb_id: body.imdb_id,
         tmdb_id: body.tmdb_id,
         season_number: body.season_number,
@@ -650,7 +783,7 @@ async fn os_download(State(state): State<AppState>, Json(body): Json<OsDownloadR
     let uploads_dir = state.config.config_dir.join("uploads");
     let output_path = uploads_dir.join(format!("{}.{}", Uuid::new_v4(), extension));
     let (api_key, user_token) =
-        resolve_credentials(body.api_key.as_deref(), body.user_token.as_deref());
+        web_credentials(&state.config.config_dir, body.api_key.as_deref(), body.user_token.as_deref());
     let params = DownloadParams {
         file_id: body.file_id,
         output_path: output_path.to_string_lossy().to_string(),
@@ -659,7 +792,24 @@ async fn os_download(State(state): State<AppState>, Json(body): Json<OsDownloadR
         user_token,
     };
     match tokio::task::spawn_blocking(move || download_subtitle(&params, None)).await {
-        Ok(Ok(response)) => Json(response).into_response(),
+        Ok(Ok(response)) => {
+            // Emit both camelCase and snake_case field names so every client
+            // generation reads the saved path (`path`/`outputPath`/
+            // `output_path`) without a wire-contract mismatch.
+            Json(json!({
+                "status": response.status,
+                "path": response.output_path,
+                "outputPath": response.output_path,
+                "output_path": response.output_path,
+                "fileId": response.file_id,
+                "file_id": response.file_id,
+                "fileName": response.file_name,
+                "file_name": response.file_name,
+                "remainingQuota": response.remaining_quota,
+                "requests": response.requests,
+            }))
+            .into_response()
+        }
         Ok(Err(e)) => bad_request(e),
         Err(e) => internal_error(format!("download failed: {}", e)),
     }
@@ -773,15 +923,20 @@ async fn put_settings(State(state): State<AppState>, Json(body): Json<Value>) ->
             .as_object_mut()
             .ok_or_else(|| "settings file is not a JSON object".to_string())?;
         for (key, value) in body.as_object().unwrap() {
-            // A masked preview (e.g. `abcd...wxyz`) must never overwrite a
-            // stored secret when the client echoes settings back unchanged.
+            // A masked preview (e.g. `abcd...wxyz` or `****` for secrets
+            // shorter than 8 chars) must never overwrite a stored secret when
+            // the client echoes settings back unchanged.
             if SECRET_SETTING_KEYS.contains(&key.as_str()) {
                 let existing_set = obj
                     .get(key)
                     .and_then(|v| v.as_str())
                     .map(|s| !s.trim().is_empty())
                     .unwrap_or(false);
-                if existing_set && value.as_str().is_some_and(|s| s.contains("...")) {
+                if existing_set
+                    && value
+                        .as_str()
+                        .is_some_and(|s| s == "****" || s.contains("..."))
+                {
                     continue;
                 }
             }
@@ -1359,8 +1514,16 @@ mod tests {
         assert_eq!(response.status(), StatusCode::OK);
         let response = call(&f, get_request("/api/health")).await;
         assert_eq!(response.status(), StatusCode::NOT_FOUND);
+        // The bare base path 308-redirects to the trailing-slash form so the
+        // PWA's relative asset URLs resolve correctly.
+        let response = call(&f, get_request("/app")).await;
+        assert_eq!(response.status(), StatusCode::PERMANENT_REDIRECT);
+        assert_eq!(
+            response.headers().get(LOCATION).and_then(|v| v.to_str().ok()),
+            Some("/app/")
+        );
         // Directory-style PWA requests resolve to the SPA index.
-        for uri in ["/app/", "/app", "/app/foo"] {
+        for uri in ["/app/", "/app/foo"] {
             let response = call(&f, get_request(uri)).await;
             assert_eq!(response.status(), StatusCode::OK, "uri {}", uri);
         }

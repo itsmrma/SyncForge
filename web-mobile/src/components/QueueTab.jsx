@@ -85,6 +85,19 @@ const STYLES = `
   color: var(--text-secondary);
 }
 
+/* Long MKV filenames must truncate instead of pushing the percent label
+   (or the card) past the viewport. */
+.qt-progress-head > span:first-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.qt-progress-head > span:last-child {
+  flex-shrink: 0;
+}
+
 .qt-delete-note {
   margin-top: 6px;
   font-size: 0.78rem;
@@ -108,6 +121,16 @@ const STYLES = `
   justify-content: flex-end;
   gap: 8px;
   margin-top: 6px;
+}
+
+@media (pointer: coarse) {
+  .qt-actions .btn {
+    min-height: 44px;
+  }
+
+  .qt-log-toggle {
+    min-height: 44px;
+  }
 }
 `;
 

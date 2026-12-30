@@ -27,17 +27,24 @@ RUN cargo build --release --no-default-features --features web --bin syncforge-w
 # ---------------------------------------------------------------------------
 FROM debian:bookworm-slim AS runtime
 
+# build-essential + python3-dev are needed to compile `webrtcvad` (a
+# ffsubsync dependency) from source on platforms without prebuilt wheels
+# (notably linux/arm64); they are purged again in the same layer.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
+        build-essential \
         ca-certificates \
         curl \
         ffmpeg \
         gosu \
         mkvtoolnix \
         python3 \
+        python3-dev \
         python3-pip \
-    && rm -rf /var/lib/apt/lists/* \
-    && pip3 install --no-cache-dir --break-system-packages ffsubsync
+    && pip3 install --no-cache-dir --break-system-packages ffsubsync \
+    && apt-get purge -y build-essential python3-dev \
+    && apt-get autoremove -y \
+    && rm -rf /var/lib/apt/lists/*
 
 COPY --from=rust-build /build/target/release/syncforge-web /usr/local/bin/syncforge-web
 COPY --from=web-build /build/web-mobile/dist /app/static
@@ -58,7 +65,9 @@ WORKDIR /app
 
 EXPOSE 8080
 
+# The health endpoint lives under the configured base path, so normalize
+# SYNCFORGE_BASE_PATH to `/.../` (empty -> `/`) before appending `api/health`.
 HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
-    CMD curl -fsS "http://127.0.0.1:${SYNCFORGE_PORT:-8080}/api/health" || exit 1
+    CMD base="${SYNCFORGE_BASE_PATH:-}"; base="/${base#/}"; base="${base%/}/"; curl -fsS "http://127.0.0.1:${SYNCFORGE_PORT:-8080}${base}api/health" || exit 1
 
 ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]

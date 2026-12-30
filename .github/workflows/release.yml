@@ -171,6 +171,7 @@ jobs:
 
   docker:
     name: Build and publish Docker image
+    needs: frontend
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -193,9 +194,13 @@ jobs:
       run: |
         if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
           VERSION="${GITHUB_REF_NAME#v}"
+          # Both tags must share ONE output value: duplicate `tags=` keys in
+          # $GITHUB_OUTPUT would silently drop the versioned tag.
           {
-            echo "tags=ghcr.io/itsmrma/syncforge:${VERSION}"
-            echo "tags=ghcr.io/itsmrma/syncforge:latest"
+            echo "tags<<EOF"
+            echo "ghcr.io/itsmrma/syncforge:${VERSION}"
+            echo "ghcr.io/itsmrma/syncforge:latest"
+            echo "EOF"
           } >> "$GITHUB_OUTPUT"
         else
           echo "tags=ghcr.io/itsmrma/syncforge:ci-${GITHUB_RUN_ID}" >> "$GITHUB_OUTPUT"

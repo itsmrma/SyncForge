@@ -72,14 +72,35 @@ impl AuthManager {
         mac.verify_slice(&expected_mac).is_ok()
     }
 
-    /// The hex HMAC-SHA256 token issued in the session cookie.
+    /// The session token issued in the session cookie: `<exp_unix>.<hmac>`.
     pub fn session_token(&self) -> String {
-        self.hmac_hex(SESSION_TOKEN_CONTEXT, b"")
+        self.session_token_at(now_unix())
     }
 
-    /// Constant-time verification of a presented session token.
+    /// Issues a `<exp_unix>.<hmac_hex>` token expiring at
+    /// `now_unix + SESSION_MAX_AGE_SECONDS`. Exposed separately so tests can
+    /// mint expired or future-dated tokens.
+    pub fn session_token_at(&self, now_unix: u64) -> String {
+        let exp = now_unix.saturating_add(u64::from(SESSION_MAX_AGE_SECONDS));
+        let exp_str = exp.to_string();
+        let mac = self.hmac_hex(SESSION_TOKEN_CONTEXT, exp_str.as_bytes());
+        format!("{}.{}", exp_str, mac)
+    }
+
+    /// Constant-time verification of a presented session token, enforcing
+    /// the embedded Unix expiry (`now <= exp_unix`).
     pub fn verify_session_token(&self, token: &str) -> bool {
-        constant_time_eq(token.as_bytes(), self.session_token().as_bytes())
+        let Some((exp_str, mac)) = token.split_once('.') else {
+            return false;
+        };
+        let Ok(exp) = exp_str.parse::<u64>() else {
+            return false;
+        };
+        if now_unix() > exp {
+            return false;
+        }
+        let expected = self.hmac_hex(SESSION_TOKEN_CONTEXT, exp_str.as_bytes());
+        constant_time_eq(mac.as_bytes(), expected.as_bytes())
     }
 
     /// `Set-Cookie` value for a successful login.
@@ -96,12 +117,17 @@ impl AuthManager {
         cookie
     }
 
-    /// `Set-Cookie` value that expires the session immediately.
-    pub fn logout_cookie_value(&self) -> String {
-        format!(
+    /// `Set-Cookie` value that expires the session immediately. Emitted with
+    /// `Secure` under the same TLS-aware conditions as the login cookie.
+    pub fn logout_cookie_value(&self, secure: bool) -> String {
+        let mut cookie = format!(
             "{}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0",
             SESSION_COOKIE_NAME
-        )
+        );
+        if secure {
+            cookie.push_str("; Secure");
+        }
+        cookie
     }
 
     fn hmac_bytes(&self, context: &[u8], payload: &[u8]) -> [u8; 32] {
@@ -115,6 +141,14 @@ impl AuthManager {
     fn hmac_hex(&self, context: &[u8], payload: &[u8]) -> String {
         hex::encode(self.hmac_bytes(context, payload))
     }
+}
+
+/// Current Unix time in seconds (0 on clock skew).
+fn now_unix() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
 }
 
 /// Deterministically derives the signing key from the password so issued
@@ -260,12 +294,35 @@ mod tests {
         let a = AuthManager::new(Some("secret".to_string()));
         let b = AuthManager::new(Some("secret".to_string()));
         let c = AuthManager::new(Some("other".to_string()));
-        assert_eq!(a.session_token(), b.session_token());
-        assert_ne!(a.session_token(), c.session_token());
+        assert_eq!(a.session_token_at(1000), b.session_token_at(1000));
+        assert_ne!(a.session_token_at(1000), c.session_token_at(1000));
         assert!(a.verify_session_token(&a.session_token()));
         assert!(!a.verify_session_token(&c.session_token()));
         assert!(!a.verify_session_token("deadbeef"));
         assert!(!a.verify_session_token(&format!("{}x", a.session_token())));
+    }
+
+    #[test]
+    fn session_tokens_carry_an_enforced_expiry() {
+        let auth = AuthManager::new(Some("secret".to_string()));
+        let now = now_unix();
+
+        // A token minted in the past is already expired.
+        let expired = auth.session_token_at(now.saturating_sub(
+            u64::from(SESSION_MAX_AGE_SECONDS) + 10,
+        ));
+        assert!(!auth.verify_session_token(&expired));
+
+        // A token minted now is valid, and tampering with the expiry or the
+        // HMAC both fail verification.
+        let fresh = auth.session_token_at(now);
+        assert!(auth.verify_session_token(&fresh));
+        let tampered_exp = format!("{}deadbeef", &fresh[..fresh.find('.').unwrap() + 1]);
+        assert!(!auth.verify_session_token(&tampered_exp));
+        let (_, mac) = fresh.split_once('.').unwrap();
+        let tampered_mac = format!("{}.{}", &fresh[..fresh.find('.').unwrap()], "00".repeat(32));
+        assert!(!auth.verify_session_token(&tampered_mac));
+        assert_ne!(mac.len(), 0);
     }
 
     #[test]
@@ -287,11 +344,16 @@ mod tests {
     #[test]
     fn logout_cookie_expires_the_session() {
         let auth = AuthManager::new(Some("secret".to_string()));
-        let cookie = auth.logout_cookie_value();
+        let cookie = auth.logout_cookie_value(false);
         assert!(cookie.starts_with(&format!("{}=;", SESSION_COOKIE_NAME)));
         assert!(cookie.contains("Max-Age=0"));
         assert!(cookie.contains("HttpOnly"));
         assert!(cookie.contains("SameSite=Lax"));
+        assert!(!cookie.contains("Secure"));
+
+        let secure = auth.logout_cookie_value(true);
+        assert!(secure.ends_with("; Secure"));
+        assert!(HeaderValue::from_str(&secure).is_ok());
     }
 
     #[test]

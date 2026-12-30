@@ -100,8 +100,8 @@ jobs:
       - name: Build headless syncforge-web (no GUI features)
         run: cargo build --release --no-default-features --features web --bin syncforge-web
 
-      - name: Run web backend integration tests
-        run: cargo test --no-default-features --features web --test web_integration
+      - name: Run web backend unit and integration tests
+        run: cargo test --no-default-features --features web --lib --test web_integration
 
   rust-backend:
     name: Rust Backend Checks
@@ -177,7 +177,7 @@ jobs:
 
       - name: Verify bundled media tools
         run: |
-          docker exec syncforge:smoke sh -c '
+          docker exec syncforge-smoke sh -c '
             for tool in mkvmerge mkvextract mkvpropedit ffmpeg ffsubsync; do
               command -v "$tool" > /dev/null || { echo "Missing bundled tool: $tool" >&2; exit 1; }
             done

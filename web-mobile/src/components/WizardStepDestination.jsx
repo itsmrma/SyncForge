@@ -3,7 +3,7 @@
 // (`set_default`, `edit_metadata`) skip the folder picker and render a
 // mkvpropedit review panel instead.
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { api } from '../api.js';
 import { Icon } from '../icons.jsx';
 import { IN_PLACE_MODULES } from '../modules.js';
@@ -435,11 +435,11 @@ const STYLES = `
   }
 
   .wd-tab {
-    min-height: 42px;
+    min-height: 44px;
   }
 
   .wd-cat-chip {
-    min-height: 42px;
+    min-height: 44px;
   }
 }
 `;
@@ -497,15 +497,29 @@ function InPlaceReview({ state, analysis }) {
   const moduleId = state.moduleId;
   const fileCount = analysis?.totalFiles ?? 0;
 
-  const flagRows = [
-    { label: 'Default audio track', value: state.defaultAudio },
-    { label: 'Default subtitle track', value: state.defaultSub },
-    { label: 'Forced subtitle track', value: state.forcedSub },
-  ].filter((row) => row.value);
+  // Flags and metadata edits are stored per track group; aggregate them for
+  // the review panel.
+  const selections = Object.values(state.groupSelections ?? {});
+  const flagRows = [];
+  const seenFlags = new Set();
+  for (const sel of selections) {
+    const singles = sel?.singles ?? {};
+    for (const [key, label] of [
+      ['default_audio', 'Default audio track'],
+      ['default_sub', 'Default subtitle track'],
+      ['forced_sub', 'Forced subtitle track'],
+    ]) {
+      const value = singles[key];
+      if (value && !seenFlags.has(`${label}:${value}`)) {
+        seenFlags.add(`${label}:${value}`);
+        flagRows.push({ label, value });
+      }
+    }
+  }
 
-  const edits = Object.entries(state.metadataEdits).filter(
-    ([, value]) => value && (value.language || value.name),
-  );
+  const edits = selections
+    .flatMap((sel) => (Array.isArray(sel?.metadataEdits) ? sel.metadataEdits : []))
+    .filter((edit) => edit && (edit.language || edit.name));
 
   return (
     <div className="wd-stack">
@@ -556,11 +570,11 @@ function InPlaceReview({ state, analysis }) {
             </p>
           ) : (
             <div className="wd-edit-list">
-              {edits.map(([trackId, value]) => (
-                <div key={trackId} className="wd-edit-row">
-                  <span className="chip mono">#{trackId}</span>
-                  {value.language ? <span className="chip">{value.language}</span> : null}
-                  {value.name ? <span>{value.name}</span> : null}
+              {edits.map((edit, index) => (
+                <div key={`${edit.trackId ?? index}-${index}`} className="wd-edit-row">
+                  <span className="chip mono">#{edit.trackId ?? '?'}</span>
+                  {edit.language ? <span className="chip">{edit.language}</span> : null}
+                  {edit.name ? <span>{edit.name}</span> : null}
                 </div>
               ))}
             </div>
@@ -591,6 +605,9 @@ function DestinationPicker({
     (updates) =>
       setState((prev) => ({
         ...prev,
+        // Manual naming edits stop the analysis hydration from re-seeding
+        // the form from detection hints.
+        namingTouched: true,
         naming: { ...(prev.naming ?? {}), ...updates },
       })),
     [setState],
@@ -604,6 +621,9 @@ function DestinationPicker({
   const [newFolderName, setNewFolderName] = useState('');
   const [creatingFolder, setCreatingFolder] = useState(false);
   const [createError, setCreateError] = useState(null);
+  const [newCategoryName, setNewCategoryName] = useState('');
+  const [creatingCategory, setCreatingCategory] = useState(false);
+  const [categoryError, setCategoryError] = useState(null);
 
   const { entries: destEntries, loading: categoriesLoading, error: categoriesError } =
     useDirListing(destRoot, listNonce);
@@ -616,7 +636,37 @@ function DestinationPicker({
   } = useDirListing(selectedCategory || null, listNonce);
   const subFolders = subEntries.filter((entry) => entry.is_dir);
 
-  const previewFolderName = preview?.folderPath ? baseNameOf(preview.folderPath) : '';
+  // The folder that should match inside the selected category: for series the
+  // preview path is `Category/Show/Season 01`, so the matching folder is the
+  // first segment after the category (`Show`), not the leaf (`Season 01`).
+  const previewFolderName = useMemo(() => {
+    const folderPath = preview?.folderPath;
+    if (!folderPath) return '';
+    const folder = String(folderPath).replace(/\/+$/, '');
+    const category = selectedCategory.replace(/\/+$/, '');
+    if (category && folder.startsWith(`${category}/`)) {
+      const rest = folder.slice(category.length + 1);
+      return rest.split('/')[0] ?? '';
+    }
+    return baseNameOf(folder);
+  }, [preview, selectedCategory]);
+
+  const createCategory = useCallback(async () => {
+    const name = newCategoryName.trim();
+    if (!name || creatingCategory) return;
+    setCreatingCategory(true);
+    setCategoryError(null);
+    try {
+      const result = await api.mkdir(destRoot, name);
+      setNewCategoryName('');
+      setListNonce((nonce) => nonce + 1);
+      if (result?.path) patch({ destCategory: result.path });
+    } catch (err) {
+      setCategoryError(err?.message ?? 'Could not create the category folder.');
+    } finally {
+      setCreatingCategory(false);
+    }
+  }, [newCategoryName, destRoot, creatingCategory, patch]);
 
   const createFolder = useCallback(async () => {
     const name = newFolderName.trim();
@@ -661,7 +711,9 @@ function DestinationPicker({
         ) : categoriesLoading ? (
           <p className="field-hint">Loading categories…</p>
         ) : categories.length === 0 ? (
-          <p className="field-hint">No category folders found in the destination library.</p>
+          <p className="field-hint">
+            No category folders found in the destination library. Create one below.
+          </p>
         ) : (
           <div className="wd-categories" role="group" aria-label="Destination categories">
             {categories.map((entry) => (
@@ -677,6 +729,28 @@ function DestinationPicker({
             ))}
           </div>
         )}
+
+        <div className="wd-newfolder">
+          <input
+            className="input mono"
+            type="text"
+            value={newCategoryName}
+            onChange={(event) => setNewCategoryName(event.target.value)}
+            placeholder="New category (e.g. Movies)"
+            aria-label="New category name"
+            disabled={creatingCategory}
+          />
+          <button
+            type="button"
+            className="btn"
+            disabled={creatingCategory || newCategoryName.trim() === ''}
+            onClick={createCategory}
+          >
+            <Icon name="add" size={16} />
+            New category
+          </button>
+        </div>
+        {categoryError ? <p className="field-error">{categoryError}</p> : null}
       </section>
 
       {selectedCategory ? (

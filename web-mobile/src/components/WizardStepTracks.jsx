@@ -10,21 +10,49 @@ import { OPUS_MODULES } from '../modules.js';
 const OPUS_BITRATES = [64, 96, 128, 160, 192, 256, 320];
 
 // Modules with keep/drop checkboxes for audio and subtitle tracks.
-const KEEP_MODULES = new Set(['stream_manager', 'custom_merge']);
+const KEEP_MODULES = new Set(['stream_manager']);
 
-// Modules with reference/target single-selection prompts.
+// Modules with reference/target single-selection prompts. `from: 'secondary'`
+// probes the secondary input (the SOURCE file/folder) instead of the target:
+// the injection reference track and the sync_subs_mkv source subtitle track
+// both live there.
 const SINGLE_SELECTORS = {
   injection: [
+    { key: 'ref_audio', label: 'Reference audio track (source file)', filter: 'audio', from: 'secondary' },
+    { key: 'target_audio', label: 'Target audio track', filter: 'audio' },
+    { key: 'target_sub', label: 'Target subtitle track', filter: 'subs' },
+  ],
+  internal_sync: [
     { key: 'ref_audio', label: 'Reference audio track', filter: 'audio' },
     { key: 'target_audio', label: 'Target audio track', filter: 'audio' },
     { key: 'target_sub', label: 'Target subtitle track', filter: 'subs' },
   ],
-  internal_sync: [{ key: 'ref_audio', label: 'Reference audio track', filter: 'audio' }],
   sync_subs_mkv: [
-    { key: 'target_audio', label: 'Target audio track', filter: 'audio' },
-    { key: 'target_sub', label: 'Target subtitle track', filter: 'subs' },
+    { key: 'target_sub', label: 'Source subtitle track', filter: 'subs', from: 'secondary' },
   ],
 };
+
+// Confirmation prompts answered through `groupSelections[i].booleans`
+// (keys match `WebJobBridge::answer_confirm` in the backend bridge).
+const MODULE_BOOLEANS = {
+  injection: [
+    { key: 'keep_target_audio', label: 'Keep original audio from the target', defaultValue: true },
+    { key: 'keep_target_subs', label: 'Keep original subtitles from the target', defaultValue: true },
+    { key: 'import_audio', label: 'Import audio from the source', defaultValue: true },
+    { key: 'import_subs', label: 'Import subtitles from the source', defaultValue: true },
+    { key: 'import_attachments', label: 'Import attachments (fonts) from the source', defaultValue: true },
+  ],
+  internal_sync: [
+    { key: 'sync_audio', label: 'Synchronize an audio track', defaultValue: true },
+    { key: 'sync_subs', label: 'Synchronize a subtitle track', defaultValue: true },
+  ],
+};
+
+// Folder A/B track-selection fields for `custom_merge`, per folder side.
+const CUSTOM_MERGE_FIELDS = [
+  { title: 'Folder A (base video)', audio: 'folderAAudio', subs: 'folderASubs', from: 'primary' },
+  { title: 'Folder B (additional source)', audio: 'folderBAudio', subs: 'folderBSubs', from: 'secondary' },
+];
 
 // Scoped styles (styles.css stays shared/read-only for this ticket); all
 // classes are prefixed `wst-` to avoid collisions with the global sheet.
@@ -189,6 +217,42 @@ const STYLES = `
   min-width: 0;
 }
 
+.wst-folder-group {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  padding: 10px;
+  background: var(--bg-recessed);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-sm);
+}
+
+.wst-folder-group + .wst-folder-group {
+  margin-top: 10px;
+}
+
+.wst-folder-title {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-secondary);
+}
+
+.wst-folder-type {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.wst-folder-type-label {
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
 .wst-state {
   margin-top: 8px;
 }
@@ -205,7 +269,7 @@ const STYLES = `
 
 @media (pointer: coarse) {
   .wst-tab {
-    min-height: 42px;
+    min-height: 44px;
   }
 
   .wst-check-row {
@@ -243,7 +307,15 @@ function trackOptionLabel(track) {
   return `#${trackId(track)} · ${trackLang(track)} · ${trackCodec(track)}`;
 }
 
-export function WizardStepTracks({ state, setState, analysis, loading, error, onRetry }) {
+export function WizardStepTracks({
+  state,
+  setState,
+  analysis,
+  secondaryAnalysis,
+  loading,
+  error,
+  onRetry,
+}) {
   const moduleId = state.moduleId;
   const groups = useMemo(
     () => (Array.isArray(analysis?.groups) ? analysis.groups : []),
@@ -257,10 +329,29 @@ export function WizardStepTracks({ state, setState, analysis, loading, error, on
   );
   const audioTracks = useMemo(() => tracks.filter(isAudio), [tracks]);
   const subsTracks = useMemo(() => tracks.filter(isSubs), [tracks]);
+
+  // Secondary-input tracks (SOURCE side for two-input modules), grouped the
+  // same way as the primary analysis.
+  const secondaryGroups = useMemo(
+    () => (Array.isArray(secondaryAnalysis?.groups) ? secondaryAnalysis.groups : []),
+    [secondaryAnalysis],
+  );
+  const secondaryGroup = useMemo(
+    () => secondaryGroups[activeIndex] ?? secondaryGroups[0] ?? null,
+    [secondaryGroups, activeIndex],
+  );
+  const secondaryTracks = useMemo(
+    () => (Array.isArray(secondaryGroup?.tracks) ? secondaryGroup.tracks : []),
+    [secondaryGroup],
+  );
+  const secondaryAudioTracks = useMemo(() => secondaryTracks.filter(isAudio), [secondaryTracks]);
+  const secondarySubsTracks = useMemo(() => secondaryTracks.filter(isSubs), [secondaryTracks]);
+
   const activeSelection = useMemo(
     () => state.groupSelections[String(activeIndex)] ?? {},
     [state.groupSelections, activeIndex],
   );
+  const activeSingles = activeSelection.singles ?? {};
 
   const updateSelection = useCallback(
     (index, updater) => {
@@ -301,30 +392,81 @@ export function WizardStepTracks({ state, setState, analysis, loading, error, on
         const keep = current.includes(id)
           ? current.filter((entry) => entry !== id)
           : [...current, id];
-        return { ...sel, keep };
+        // An explicitly emptied selection removes every track ("n"); an
+        // untouched selection keeps everything ("").
+        return { ...sel, keep, keepExplicitEmpty: keep.length === 0 };
       });
     },
     [updateSelection, activeIndex, tracks],
   );
 
-  const setFlag = useCallback(
-    (field, value) => {
-      setState((prev) => ({ ...prev, [field]: value }));
+  // `custom_merge` folder A/B checkboxes: untouched means "keep all", and
+  // unchecking every track of one type sends `["none"]` (remove all).
+  const toggleFolderTrack = useCallback(
+    (field, folderTracks, track) => {
+      const id = trackId(track);
+      updateSelection(activeIndex, (sel) => {
+        const all = folderTracks.map(trackId);
+        const current = Array.isArray(sel[field]) ? sel[field] : all;
+        const effective =
+          current.length === 1 && current[0] === 'none' ? [] : current;
+        const next = effective.includes(id)
+          ? effective.filter((entry) => entry !== id)
+          : [...effective, id];
+        return { ...sel, [field]: next.length === 0 ? ['none'] : next };
+      });
     },
-    [setState],
+    [updateSelection, activeIndex],
+  );
+
+  const isFolderKept = useCallback(
+    (field, track) => {
+      const arr = activeSelection[field];
+      if (!Array.isArray(arr)) return true;
+      if (arr.length === 1 && arr[0] === 'none') return false;
+      return arr.includes(trackId(track));
+    },
+    [activeSelection],
+  );
+
+  // `set_default` flags and `edit_metadata` edits are stored per group, so
+  // each signature batch keeps its own answers.
+  const setSingleFlag = useCallback(
+    (key, value) => setSingle(key, value),
+    [setSingle],
+  );
+
+  const getMetadataEdit = useCallback(
+    (id) =>
+      (activeSelection.metadataEdits ?? []).find(
+        (edit) => Number(edit?.trackId) === Number(id),
+      ) ?? null,
+    [activeSelection],
   );
 
   const setMetadataEdit = useCallback(
     (id, field, value) => {
-      setState((prev) => ({
-        ...prev,
-        metadataEdits: {
-          ...prev.metadataEdits,
-          [id]: { ...(prev.metadataEdits[id] ?? {}), [field]: value },
-        },
+      updateSelection(activeIndex, (sel) => {
+        const edits = Array.isArray(sel.metadataEdits) ? sel.metadataEdits : [];
+        const pos = edits.findIndex((edit) => Number(edit?.trackId) === Number(id));
+        const next =
+          pos >= 0
+            ? edits.map((edit, i) => (i === pos ? { ...edit, [field]: value } : edit))
+            : [...edits, { trackId: Number(id), [field]: value }];
+        return { ...sel, metadataEdits: next };
+      });
+    },
+    [updateSelection, activeIndex],
+  );
+
+  const setBoolean = useCallback(
+    (key, value) => {
+      updateSelection(activeIndex, (sel) => ({
+        ...sel,
+        booleans: { ...(sel.booleans ?? {}), [key]: value },
       }));
     },
-    [setState],
+    [updateSelection, activeIndex],
   );
 
   const setOpus = useCallback(
@@ -447,7 +589,7 @@ export function WizardStepTracks({ state, setState, analysis, loading, error, on
                       id={`wst-lang-${id}`}
                       className="input mono"
                       type="text"
-                      value={state.metadataEdits[id]?.language ?? ''}
+                      value={getMetadataEdit(id)?.language ?? ''}
                       onChange={(event) => setMetadataEdit(id, 'language', event.target.value)}
                       placeholder={trackLang(track)}
                     />
@@ -460,7 +602,7 @@ export function WizardStepTracks({ state, setState, analysis, loading, error, on
                       id={`wst-name-${id}`}
                       className="input"
                       type="text"
-                      value={state.metadataEdits[id]?.name ?? ''}
+                      value={getMetadataEdit(id)?.name ?? ''}
                       onChange={(event) => setMetadataEdit(id, 'name', event.target.value)}
                       placeholder={trackName(track) || 'Track name'}
                     />
@@ -482,8 +624,8 @@ export function WizardStepTracks({ state, setState, analysis, loading, error, on
             <select
               id="wst-default-audio"
               className="input"
-              value={state.defaultAudio}
-              onChange={(event) => setFlag('defaultAudio', event.target.value)}
+              value={activeSingles.default_audio ?? ''}
+              onChange={(event) => setSingleFlag('default_audio', event.target.value)}
             >
               <option value="">No change</option>
               {audioTracks.map((track) => (
@@ -500,8 +642,8 @@ export function WizardStepTracks({ state, setState, analysis, loading, error, on
             <select
               id="wst-default-sub"
               className="input"
-              value={state.defaultSub}
-              onChange={(event) => setFlag('defaultSub', event.target.value)}
+              value={activeSingles.default_sub ?? ''}
+              onChange={(event) => setSingleFlag('default_sub', event.target.value)}
             >
               <option value="">No change</option>
               {subsTracks.map((track) => (
@@ -518,8 +660,8 @@ export function WizardStepTracks({ state, setState, analysis, loading, error, on
             <select
               id="wst-forced-sub"
               className="input"
-              value={state.forcedSub}
-              onChange={(event) => setFlag('forcedSub', event.target.value)}
+              value={activeSingles.forced_sub ?? ''}
+              onChange={(event) => setSingleFlag('forced_sub', event.target.value)}
             >
               <option value="">No change</option>
               {subsTracks.map((track) => (
@@ -535,8 +677,11 @@ export function WizardStepTracks({ state, setState, analysis, loading, error, on
       {SINGLE_SELECTORS[moduleId] ? (
         <section className="wst-section" aria-label="Reference and target selection">
           <h2 className="section-label">Reference & target selection</h2>
-          {SINGLE_SELECTORS[moduleId].map(({ key, label, filter }) => {
-            const options = filter === 'audio' ? audioTracks : subsTracks;
+          {SINGLE_SELECTORS[moduleId].map(({ key, label, filter, from }) => {
+            const secondarySide = from === 'secondary';
+            const sideAudio = secondarySide ? secondaryAudioTracks : audioTracks;
+            const sideSubs = secondarySide ? secondarySubsTracks : subsTracks;
+            const options = filter === 'audio' ? sideAudio : sideSubs;
             return (
               <div className="field" key={key}>
                 <label className="field-label" htmlFor={`wst-single-${key}`}>
@@ -545,8 +690,9 @@ export function WizardStepTracks({ state, setState, analysis, loading, error, on
                 <select
                   id={`wst-single-${key}`}
                   className="input"
-                  value={activeSelection.singles?.[key] ?? ''}
+                  value={activeSingles[key] ?? ''}
                   onChange={(event) => setSingle(key, event.target.value)}
+                  disabled={secondarySide && secondaryTracks.length === 0}
                 >
                   <option value="">First available track</option>
                   {options.map((track) => (
@@ -555,6 +701,75 @@ export function WizardStepTracks({ state, setState, analysis, loading, error, on
                     </option>
                   ))}
                 </select>
+                {secondarySide && secondaryTracks.length === 0 ? (
+                  <span className="field-hint">
+                    The secondary input has no analyzed tracks yet.
+                  </span>
+                ) : null}
+              </div>
+            );
+          })}
+        </section>
+      ) : null}
+
+      {MODULE_BOOLEANS[moduleId] ? (
+        <section className="wst-section" aria-label="Sync and import options">
+          <h2 className="section-label">Sync & import options</h2>
+          {MODULE_BOOLEANS[moduleId].map(({ key, label, defaultValue }) => (
+            <label className="wst-check-row" key={key}>
+              <input
+                type="checkbox"
+                checked={activeSelection.booleans?.[key] ?? defaultValue}
+                onChange={(event) => setBoolean(key, event.target.checked)}
+              />
+              {label}
+            </label>
+          ))}
+        </section>
+      ) : null}
+
+      {moduleId === 'custom_merge' ? (
+        <section className="wst-section" aria-label="Folder track selection">
+          <h2 className="section-label">Folder A / Folder B tracks</h2>
+          {CUSTOM_MERGE_FIELDS.map(({ title, audio, subs, from }) => {
+            const secondarySide = from === 'secondary';
+            const sideAudioTracks = secondarySide ? secondaryAudioTracks : audioTracks;
+            const sideSubsTracks = secondarySide ? secondarySubsTracks : subsTracks;
+            if (sideAudioTracks.length === 0 && sideSubsTracks.length === 0) {
+              return (
+                <div className="wst-folder-group" key={title}>
+                  <h3 className="wst-folder-title">{title}</h3>
+                  <span className="field-hint">
+                    {secondarySide
+                      ? 'Folder B has no analyzed audio or subtitle tracks.'
+                      : 'No audio or subtitle tracks found.'}
+                  </span>
+                </div>
+              );
+            }
+            const renderGroup = (groupTracks, field, groupLabel) =>
+              groupTracks.length === 0 ? null : (
+                <div className="wst-folder-type" key={field}>
+                  <span className="wst-folder-type-label">{groupLabel}</span>
+                  {groupTracks.map((track) => (
+                    <label className="wst-check-row" key={trackId(track)}>
+                      <input
+                        type="checkbox"
+                        checked={isFolderKept(field, track)}
+                        onChange={() => toggleFolderTrack(field, groupTracks, track)}
+                      />
+                      <span className="wst-track-name">
+                        {trackOptionLabel(track)}
+                      </span>
+                    </label>
+                  ))}
+                </div>
+              );
+            return (
+              <div className="wst-folder-group" key={title}>
+                <h3 className="wst-folder-title">{title}</h3>
+                {renderGroup(sideAudioTracks, audio, 'Audio')}
+                {renderGroup(sideSubsTracks, subs, 'Subtitles')}
               </div>
             );
           })}

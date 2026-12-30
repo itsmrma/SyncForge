@@ -330,12 +330,16 @@ const STYLES = `
 
 @media (pointer: coarse) {
   .ft-seg {
-    min-height: 42px;
+    min-height: 44px;
   }
 
   .ft-search-clear {
-    width: 36px;
-    height: 36px;
+    width: 44px;
+    height: 44px;
+  }
+
+  .ft-row-actions .btn {
+    min-height: 44px;
   }
 }
 `;

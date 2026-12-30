@@ -407,6 +407,23 @@ const STYLES = `
   flex-shrink: 0;
 }
 
+.wso-unmatched {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+  margin-top: 8px;
+  padding: 8px 10px;
+  background: var(--bg-recessed);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-sm);
+}
+
+.wso-unmatched .path {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .wso-state {
   margin-top: 8px;
 }
@@ -423,7 +440,11 @@ const STYLES = `
 
 @media (pointer: coarse) {
   .wso-tab {
-    min-height: 42px;
+    min-height: 44px;
+  }
+
+  .wso-selected .btn {
+    min-height: 44px;
   }
 }
 `;
@@ -569,7 +590,7 @@ function FilePicker({ mounts, onSelect, accept }) {
                   disabled={!isDir && !acceptable}
                   onClick={() => {
                     if (isDir) setCurrentPath(entry.path);
-                    else if (acceptable) onSelect(entry.path);
+                    else if (acceptable) onSelect(entry.path, false);
                   }}
                 >
                   <span className="wso-entry-icon">
@@ -592,7 +613,7 @@ function FilePicker({ mounts, onSelect, accept }) {
       )}
 
       {effectivePath ? (
-        <button type="button" className="btn btn-block" onClick={() => onSelect(effectivePath)}>
+        <button type="button" className="btn btn-block" onClick={() => onSelect(effectivePath, true)}>
           Use this folder
         </button>
       ) : null}
@@ -674,13 +695,10 @@ export function WizardStepOperation({
         presetId: '',
         secondaryPath: '',
         pairs: [],
+        unmatched: null,
         subSource: 'mount',
         uploadedSub: null,
         groupSelections: {},
-        defaultAudio: '',
-        defaultSub: '',
-        forcedSub: '',
-        metadataEdits: {},
       }));
     },
     [setState],
@@ -710,12 +728,16 @@ export function WizardStepOperation({
         setState((prev) => ({
           ...prev,
           pairs: Array.isArray(result?.pairs) ? result.pairs : [],
+          unmatched: {
+            targets: Array.isArray(result?.unmatchedTargets) ? result.unmatchedTargets : [],
+            sources: Array.isArray(result?.unmatchedSources) ? result.unmatchedSources : [],
+          },
         }));
         setMatchFetch({ key: matchKey, error: null });
       })
       .catch((err) => {
         if (!active) return;
-        setState((prev) => ({ ...prev, pairs: [] }));
+        setState((prev) => ({ ...prev, pairs: [], unmatched: null }));
         setMatchFetch({ key: matchKey, error: err?.message ?? 'Episode pairing failed.' });
       });
     return () => {
@@ -725,20 +747,34 @@ export function WizardStepOperation({
 
   const swapPair = useCallback(
     (index) => {
-      setState((prev) => ({
-        ...prev,
-        pairs: prev.pairs.map((pair, i) =>
-          i === index
-            ? {
+      // Swap the *source* of this pair with the source of an adjacent pair.
+      // Swapping target<->source instead would corrupt the episode-key
+      // pairing the backend matcher established.
+      setState((prev) => {
+        const pairs = Array.isArray(prev.pairs) ? prev.pairs : [];
+        const neighbor = index + 1 < pairs.length ? index + 1 : index - 1;
+        if (neighbor < 0 || neighbor >= pairs.length) return prev;
+        return {
+          ...prev,
+          pairs: pairs.map((pair, i) => {
+            if (i === index) {
+              return {
                 ...pair,
-                target: pair.source,
-                source: pair.target,
-                targetName: pair.sourceName,
-                sourceName: pair.targetName,
-              }
-            : pair,
-        ),
-      }));
+                source: pairs[neighbor].source,
+                sourceName: pairs[neighbor].sourceName,
+              };
+            }
+            if (i === neighbor) {
+              return {
+                ...pair,
+                source: pairs[index].source,
+                sourceName: pairs[index].sourceName,
+              };
+            }
+            return pair;
+          }),
+        };
+      });
     },
     [setState],
   );
@@ -761,9 +797,14 @@ export function WizardStepOperation({
     setOsLoading(true);
     setOsError(null);
     try {
+      // Hash lookup requires a single file; a folder source cannot be
+      // hashed, so `filePath` is omitted and the search falls back to the
+      // text query.
+      const filePath =
+        state.sourcePath && !state.sourceIsDir ? state.sourcePath : undefined;
       const result = await api.searchOpenSubtitles({
         query: osQuery.trim() || undefined,
-        filePath: state.sourcePath || undefined,
+        filePath,
       });
       setOsResults(result);
     } catch (err) {
@@ -772,7 +813,7 @@ export function WizardStepOperation({
     } finally {
       setOsLoading(false);
     }
-  }, [osQuery, state.sourcePath]);
+  }, [osQuery, state.sourcePath, state.sourceIsDir]);
 
   const downloadSubtitle = useCallback(
     async (item, fileId) => {
@@ -780,11 +821,14 @@ export function WizardStepOperation({
       setOsError(null);
       try {
         const result = await api.downloadOpenSubtitle({ fileId, subFormat: 'srt' });
-        const path = result?.path ?? '';
+        // The backend emits both camelCase and snake_case field names; read
+        // either so the saved upload path is never `undefined`.
+        const path = result?.output_path ?? result?.outputPath ?? result?.path ?? '';
         patch({
           secondaryPath: path,
           uploadedSub: {
-            name: result?.fileName ?? item?.file_name ?? item?.fileName ?? 'subtitle.srt',
+            name:
+              result?.file_name ?? result?.fileName ?? item?.file_name ?? item?.fileName ?? 'subtitle.srt',
             path,
             origin: 'opensubtitles',
           },
@@ -908,9 +952,9 @@ export function WizardStepOperation({
         ) : (
           <FilePicker
             mounts={mounts}
-            onSelect={(path) => {
+            onSelect={(path, isDir) => {
               setSourcePickerOpen(false);
-              patch({ sourcePath: path });
+              patch({ sourcePath: path, sourceIsDir: Boolean(isDir) });
             }}
           />
         )}
@@ -1000,6 +1044,23 @@ export function WizardStepOperation({
                   ))}
                 </ul>
               ) : null}
+              {state.unmatched &&
+              ((state.unmatched.targets ?? []).length > 0 ||
+                (state.unmatched.sources ?? []).length > 0) ? (
+                <div className="wso-unmatched">
+                  <span className="wso-pair-label">Unmatched</span>
+                  {(state.unmatched.targets ?? []).map((item, i) => (
+                    <span key={`ut-${i}`} className="path">
+                      Target: {typeof item === 'string' ? baseNameOf(item) : item?.name ?? ''}
+                    </span>
+                  ))}
+                  {(state.unmatched.sources ?? []).map((item, i) => (
+                    <span key={`us-${i}`} className="path">
+                      Source: {typeof item === 'string' ? baseNameOf(item) : item?.name ?? ''}
+                    </span>
+                  ))}
+                </div>
+              ) : null}
             </div>
           ) : null}
         </section>
@@ -1070,7 +1131,9 @@ export function WizardStepOperation({
                   <button
                     type="button"
                     className="btn"
-                    disabled={osLoading || (osQuery.trim() === '' && !state.sourcePath)}
+                    disabled={
+                      osLoading || (osQuery.trim() === '' && !(state.sourcePath && !state.sourceIsDir))
+                    }
                     onClick={searchOpenSubtitles}
                   >
                     <Icon name="refresh" size={16} />

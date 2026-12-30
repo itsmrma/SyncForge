@@ -17,7 +17,7 @@ async fn main() {
     let state = AppState::new(config.clone());
     state.queue.spawn_worker();
 
-    let app = build_router(state);
+    let app = build_router(state.clone());
     let addr = std::net::SocketAddr::from((std::net::Ipv4Addr::UNSPECIFIED, config.port));
 
     let listener = match tokio::net::TcpListener::bind(addr).await {
@@ -39,12 +39,20 @@ async fn main() {
         }
     );
 
-    if let Err(e) = axum::serve(listener, app)
-        .with_graceful_shutdown(shutdown_signal())
-        .await
-    {
-        eprintln!("syncforge-web: server error: {}", e);
-        std::process::exit(1);
+    let serve = axum::serve(listener, app);
+    tokio::select! {
+        result = serve => {
+            if let Err(e) = result {
+                eprintln!("syncforge-web: server error: {}", e);
+                std::process::exit(1);
+            }
+        }
+        _ = shutdown_signal() => {
+            // Cooperative shutdown: cancel the running job so its worker
+            // unwinds through `check_cancelled` and removes partial
+            // staging artifacts before the process exits.
+            state.queue.shutdown();
+        }
     }
 }
 

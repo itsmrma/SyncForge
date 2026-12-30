@@ -399,15 +399,34 @@ pub fn atomic_move_file(src: &Path, dst: &Path) -> Result<(), String> {
             fs::copy(src, &tmp).map_err(|e| {
                 format!("cannot copy {} to {}: {}", src.display(), tmp.display(), e)
             })?;
-            if dst.exists() {
-                let _ = fs::remove_file(dst);
-            }
+            // On Unix `rename` replaces `dst` atomically; unlinking it first
+            // would open a window where the target is missing. Windows cannot
+            // rename over an existing file, so retry once after removal only
+            // when the rename actually failed because the target exists.
             match fs::rename(&tmp, dst) {
                 Ok(()) => {
                     let _ = fs::remove_file(src);
                     Ok(())
                 }
                 Err(e) => {
+                    if dst.exists() {
+                        let _ = fs::remove_file(dst);
+                        match fs::rename(&tmp, dst) {
+                            Ok(()) => {
+                                let _ = fs::remove_file(src);
+                                return Ok(());
+                            }
+                            Err(retry) => {
+                                let _ = fs::remove_file(&tmp);
+                                return Err(format!(
+                                    "cannot move {} to {}: {}",
+                                    src.display(),
+                                    dst.display(),
+                                    retry
+                                ));
+                            }
+                        }
+                    }
                     let _ = fs::remove_file(&tmp);
                     Err(format!(
                         "cannot move {} to {}: {}",
@@ -509,19 +528,29 @@ pub fn compute_naming_preview(
 
         let (folder_parts, out_base) = if is_series {
             if let Some(ee) = hint.episode {
-                let mut parts = vec![title.clone()];
-                // Avoid double-nesting `Season XX` when the destination
-                // category directory already ends with that season's folder.
-                let dest_is_same_season = dest
+                let last_component = dest
                     .components()
                     .next_back()
-                    .map(|c| {
-                        parse_season_component(&c.as_os_str().to_string_lossy()) == Some(season)
-                    })
+                    .map(|c| c.as_os_str().to_string_lossy().to_string());
+                let dest_is_same_season = last_component
+                    .as_deref()
+                    .map(|c| parse_season_component(c) == Some(season))
                     .unwrap_or(false);
-                if !dest_is_same_season {
-                    parts.push(season_folder_name(season));
-                }
+                let dest_is_title = last_component
+                    .as_deref()
+                    .map(|c| c.eq_ignore_ascii_case(&title))
+                    .unwrap_or(false);
+                // Avoid double-nesting: when the destination already ends
+                // with `Season XX`, write directly into it (no `Title`
+                // folder); when it already ends with `Title`, append only
+                // the `Season XX` folder.
+                let parts: Vec<String> = if dest_is_same_season {
+                    Vec::new()
+                } else if dest_is_title {
+                    vec![season_folder_name(season)]
+                } else {
+                    vec![title.clone(), season_folder_name(season)]
+                };
                 (
                     parts,
                     format!("{} - S{:02}E{:02}{}", title, season, ee, tags_part),
@@ -756,13 +785,33 @@ mod tests {
             &naming_opts("series"),
             CollisionPolicy::Overwrite,
         );
-        // The destination already ends with `Season 01`, so no second season
+        // The destination already ends with `Season 01`, so neither the
+        // `Frieren` title folder nor a second season folder is appended.
+        assert_eq!(
+            preview.folder_path,
+            season_dir.to_str().unwrap().to_string()
+        );
+        // The destination folder already exists.
+        assert!(preview.folder_exists);
+    }
+
+    #[test]
+    fn preview_series_avoids_title_nesting_under_title_folder() {
+        let tmp = TempDir::new().unwrap();
+        let title_dir = tmp.path().join("Frieren");
+        fs::create_dir_all(&title_dir).unwrap();
+        let preview = compute_naming_preview(
+            title_dir.to_str().unwrap(),
+            &["/src/Frieren.S01E05.1080p.mkv".to_string()],
+            &naming_opts("series"),
+            CollisionPolicy::Overwrite,
+        );
+        // The destination already ends with the title, so only the season
         // folder is appended.
         assert_eq!(
             preview.folder_path,
-            format!("{}/Frieren", season_dir.to_str().unwrap())
+            format!("{}/Season 01", title_dir.to_str().unwrap())
         );
-        // The previewed folder itself does not exist yet (only its parent).
         assert!(!preview.folder_exists);
     }
 

@@ -30,6 +30,7 @@ use syncforge_lib::core::mkv_tools::{clear_metadata_cache, set_capture_hook};
 use syncforge_lib::core::processes::CompletedProcess;
 use syncforge_lib::core::tasks::{check_cancelled, current_task, TaskError};
 use syncforge_lib::core::utils::{ask_directory, set_subprocess_hook};
+use syncforge_lib::web::auth::{AuthManager, SESSION_MAX_AGE_SECONDS};
 use syncforge_lib::web::queue::{JobStatus, WebEvent};
 use syncforge_lib::web::routes::{build_router, AppState};
 use syncforge_lib::web::sandbox::{MountRoot, WebConfig};
@@ -701,8 +702,8 @@ async fn naming_preview_covers_movie_series_dedup_and_collisions() {
     assert_eq!(body["folderPath"], json!(format!("{}/Show/Season 01", dest)));
     assert_eq!(body["files"][0]["outName"], "Show - S01E02 [1080p].mkv");
 
-    // Season dedup: a destination already inside `Season 01` does not get a
-    // second `Season 01` folder appended (the title folder still does).
+    // Season dedup: a destination already inside `Season 01` gets neither a
+    // second `Season 01` folder nor a nested title folder.
     let season_dir = f.dest.join("Show").join("Season 01");
     fs::create_dir_all(&season_dir).unwrap();
     let body = preview(&f, &json!({
@@ -712,7 +713,7 @@ async fn naming_preview_covers_movie_series_dedup_and_collisions() {
     })).await;
     assert_eq!(
         body["folderPath"],
-        json!(format!("{}/Show", season_dir.to_string_lossy()))
+        json!(season_dir.to_string_lossy())
     );
 
     // Auto-naming off preserves original file names.
@@ -788,13 +789,16 @@ async fn collision_policy_enforced_through_real_job_execution() {
     write_video(&f.source.join("sm").join("video.mkv"));
     f.state.queue.spawn_worker();
 
+    // Staged outputs are mapped back to their de-suffixed source names
+    // (`video_mod.mkv` -> `video.mkv`), so collisions are checked against
+    // the library name the user actually sees.
     for (policy, expected) in [
         ("overwrite", "muxed_data"),
         ("skip", "existing"),
     ] {
         let policy_dir = f.dest.join(policy);
         fs::create_dir_all(&policy_dir).unwrap();
-        fs::write(policy_dir.join("video_mod.mkv"), b"existing").unwrap();
+        fs::write(policy_dir.join("video.mkv"), b"existing").unwrap();
 
         let spec = json!({
             "module": "stream_manager",
@@ -808,14 +812,16 @@ async fn collision_policy_enforced_through_real_job_execution() {
         let job = wait_terminal(&f, job["id"].as_str().unwrap()).await;
         assert_eq!(job["status"], "completed", "message: {}", job["message"]);
 
-        let placed = fs::read_to_string(policy_dir.join("video_mod.mkv")).unwrap();
+        let placed = fs::read_to_string(policy_dir.join("video.mkv")).unwrap();
         assert_eq!(placed, expected, "policy {}", policy);
+        // The staged `video_mod.mkv` never leaks into the library.
+        assert!(!policy_dir.join("video_mod.mkv").exists(), "policy {}", policy);
     }
 
     // Suffix policy keeps the original and writes a ` (1)` copy.
     let suffix_dir = f.dest.join("suffix");
     fs::create_dir_all(&suffix_dir).unwrap();
-    fs::write(suffix_dir.join("video_mod.mkv"), b"existing").unwrap();
+    fs::write(suffix_dir.join("video.mkv"), b"existing").unwrap();
     let spec = json!({
         "module": "stream_manager",
         "video": f.source.join("sm").to_string_lossy(),
@@ -827,9 +833,9 @@ async fn collision_policy_enforced_through_real_job_execution() {
     let job = post_job(&f, &spec).await;
     let job = wait_terminal(&f, job["id"].as_str().unwrap()).await;
     assert_eq!(job["status"], "completed");
-    assert_eq!(fs::read_to_string(suffix_dir.join("video_mod.mkv")).unwrap(), "existing");
+    assert_eq!(fs::read_to_string(suffix_dir.join("video.mkv")).unwrap(), "existing");
     assert_eq!(
-        fs::read_to_string(suffix_dir.join("video_mod (1).mkv")).unwrap(),
+        fs::read_to_string(suffix_dir.join("video (1).mkv")).unwrap(),
         "muxed_data"
     );
 }
@@ -1319,8 +1325,17 @@ async fn base_path_nests_the_whole_api() {
     let response = call(&f, get_request("/api/health")).await;
     assert_eq!(response.status(), StatusCode::NOT_FOUND);
 
+    // The bare base path 308-redirects to the trailing-slash form so the
+    // PWA's relative asset URLs resolve correctly.
+    let response = call(&f, get_request("/syncforge")).await;
+    assert_eq!(response.status(), StatusCode::PERMANENT_REDIRECT);
+    assert_eq!(
+        response.headers().get(axum::http::header::LOCATION).and_then(|v| v.to_str().ok()),
+        Some("/syncforge/")
+    );
+
     // The SPA entry point resolves under the base path.
-    for uri in ["/syncforge", "/syncforge/", "/syncforge/foo"] {
+    for uri in ["/syncforge/", "/syncforge/foo"] {
         let response = call(&f, get_request(uri)).await;
         assert_eq!(response.status(), StatusCode::OK, "uri {}", uri);
     }
@@ -1347,4 +1362,177 @@ async fn opensubtitles_search_requires_configured_credentials() {
         "{}",
         body["error"]
     );
+}
+
+// --- review-fix regression seams ------------------------------------------------
+
+#[tokio::test]
+async fn websocket_requires_session_when_password_is_set() {
+    let _lock = web_test_guard();
+    let f = fixture(Some("secret"), "/");
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let ws_router = build_router(f.state.clone());
+    tokio::spawn(async move {
+        axum::serve(listener, ws_router).await.unwrap();
+    });
+
+    // The auth middleware rejects the upgrade before the WebSocket handshake.
+    let url = format!("ws://127.0.0.1:{}/api/events", port);
+    let result = tokio::time::timeout(Duration::from_secs(10), tokio_tungstenite::connect_async(&url))
+        .await;
+    match result {
+        Ok(Ok(_socket)) => panic!("unauthenticated WebSocket connection should be rejected"),
+        Ok(Err(_)) => {}
+        Err(_) => panic!("WebSocket connection attempt timed out"),
+    }
+}
+
+#[tokio::test]
+async fn expired_session_token_is_rejected() {
+    let _lock = web_test_guard();
+    let f = fixture(Some("secret"), "/");
+
+    // Mint an already-expired token with the same password-derived key.
+    let auth = AuthManager::new(Some("secret".to_string()));
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
+    let expired = auth
+        .session_token_at(now - u64::from(SESSION_MAX_AGE_SECONDS) - 10)
+        .to_string();
+    assert!(!auth.verify_session_token(&expired));
+
+    let response = call(
+        &f,
+        get_with_cookie("/api/jobs", &format!("syncforge_session={}", expired)),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+
+    // A freshly issued token for the same password is still accepted.
+    let fresh = auth.session_token();
+    let response = call(
+        &f,
+        get_with_cookie("/api/jobs", &format!("syncforge_session={}", fresh)),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::OK);
+}
+
+#[tokio::test]
+async fn job_spec_pairs_and_default_output_dir_are_sandbox_validated() {
+    let _lock = web_test_guard();
+    let f = fixture(None, "/");
+    let video = f.source.join("a.mkv");
+    fs::write(&video, b"x").unwrap();
+    let outside = f._tmp.as_ref().unwrap().path().join("outside.mkv");
+    fs::write(&outside, b"x").unwrap();
+
+    // A matcher pair referencing a host path outside the mount roots is
+    // rejected before the job can reach mkvmerge/ffmpeg/ffsubsync.
+    let spec = json!({
+        "module": "custom_merge",
+        "video": video.to_string_lossy(),
+        "options": {"pairs": [[video.to_string_lossy(), outside.to_string_lossy()]]},
+    });
+    let response = call(&f, post_json("/api/jobs", &spec)).await;
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+
+    // `default_output_dir` never reaches the stored spec.
+    let spec = json!({
+        "module": "stream_manager",
+        "video": video.to_string_lossy(),
+        "settings": {"default_output_dir": "/etc", "notify_on_finish": false},
+        "destCategory": f.dest.to_string_lossy(),
+    });
+    let response = call(&f, post_json("/api/jobs", &spec)).await;
+    assert_eq!(response.status(), StatusCode::CREATED);
+    let job = body_json(response).await;
+    assert!(job["spec"]["settings"]
+        .get("default_output_dir")
+        .is_none());
+
+    // Outputs and categories outside the destination root are rejected even
+    // when they live inside a source mount (read-only writes, C-14).
+    let spec = json!({
+        "module": "stream_manager",
+        "video": video.to_string_lossy(),
+        "output": f.source.join("sneaky").to_string_lossy(),
+    });
+    let response = call(&f, post_json("/api/jobs", &spec)).await;
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn dangling_symlinks_are_rejected() {
+    let _lock = web_test_guard();
+    let f = fixture(None, "/");
+    let nowhere = f._tmp.as_ref().unwrap().path().join("nowhere");
+    std::os::unix::fs::symlink(&nowhere, f.source.join("dangle")).unwrap();
+    let dangle = f.source.join("dangle");
+
+    // Listing through a dangling symlink is rejected, both for the link and
+    // for paths re-joined onto its missing tail.
+    let response = call(&f, get_request(&format!("/api/fs/list?path={}", dangle.display()))).await;
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    let response = call(
+        &f,
+        get_request(&format!("/api/fs/list?path={}/secret.mkv", dangle.display())),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+
+    // Inspection through the dangling symlink is rejected too.
+    let response = call(
+        &f,
+        post_json(
+            "/api/inspect/analyze",
+            &json!({"path": dangle.join("movie.mkv").to_string_lossy()}),
+        ),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn subtitle_upload_flows_through_job_and_is_cleaned_up() {
+    let _lock = web_test_guard();
+    let _tools = MockTools::install();
+    let f = fixture(None, "/");
+    write_video(&f.source.join("sync").join("video.mkv"));
+    fs::create_dir_all(f.dest.join("sync_out")).unwrap();
+
+    // 1. Upload a subtitle through the real multipart endpoint.
+    let response = call(&f, multipart_request("movie.eng.srt", b"1\nhello\n")).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let upload_path = body_json(response).await["path"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    assert!(Path::new(&upload_path).is_file());
+
+    // 2. Enqueue a sync_subs job referencing the uploaded subtitle.
+    let spec = json!({
+        "module": "sync_subs",
+        "video": f.source.join("sync").to_string_lossy(),
+        "sub": upload_path,
+        "uploads": [upload_path],
+        "destCategory": f.dest.join("sync_out").to_string_lossy(),
+        "settings": {"notify_on_finish": false},
+        "naming": {"enabled": false},
+        "collisionPolicy": "suffix",
+    });
+    let job = post_job(&f, &spec).await;
+    let id = job["id"].as_str().unwrap().to_string();
+    f.state.queue.spawn_worker();
+    let job = wait_terminal(&f, &id).await;
+    assert_eq!(job["status"], "completed", "message: {}", job["message"]);
+
+    // 3. The upload is removed once the job reaches a terminal state, and the
+    // staged `video_subbed.mkv` is placed under its de-suffixed source name.
+    assert!(!Path::new(&upload_path).exists());
+    assert!(f.dest.join("sync_out").join("video.mkv").is_file());
+    assert!(!f.dest.join("sync_out").join("video_subbed.mkv").exists());
 }

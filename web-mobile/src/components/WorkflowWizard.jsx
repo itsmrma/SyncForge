@@ -102,51 +102,142 @@ function baseNameOf(path) {
   return idx >= 0 ? trimmed.slice(idx + 1) || trimmed : trimmed;
 }
 
+function mountList(mounts) {
+  if (Array.isArray(mounts?.mounts)) return mounts.mounts;
+  return Array.isArray(mounts) ? mounts : [];
+}
+
+/// Resolves a possibly-relative destination category (`Movies`) against the
+/// destination mount root so presets and repeats land inside the sandbox.
+function resolveDestCategory(raw, mounts) {
+  const value = String(raw ?? '').trim();
+  if (!value) return '';
+  if (value.startsWith('/')) return value;
+  const destRoot = mountList(mounts).find(
+    (root) => root && (root.kind === 'dest' || root.id === 'dest'),
+  )?.path;
+  return destRoot ? `${String(destRoot).replace(/\/+$/, '')}/${value}` : value;
+}
+
+/// Hydrates wizard state from a saved preset spec (module, per-group track
+/// selections, Opus settings, destination and naming).
+function hydrateFromPreset(prev, preset, mounts) {
+  const spec = preset?.spec ?? {};
+  const options = spec.options ?? {};
+  const selections = options.groupSelections ?? {};
+  const presetSettings = spec.settings ?? {};
+  const opusMode = presetSettings.opus_mode ?? presetSettings.opusMode ?? options.opusMode;
+  return {
+    ...prev,
+    moduleId: spec.module ?? prev.moduleId,
+    presetId: preset?.name ?? '',
+    secondaryPath: '',
+    pairs: [],
+    subSource: 'mount',
+    uploadedSub: null,
+    analysis: null,
+    secondaryAnalysis: null,
+    activeGroupIdx: 0,
+    groupSelections: { ...selections },
+    namingTouched: Boolean(spec.naming),
+    opusSettings: {
+      enabled: opusMode === 'always',
+      bitrate:
+        Number(presetSettings.opus_bitrate ?? presetSettings.opusBitrate) ||
+        prev.opusSettings.bitrate,
+      downmix: (presetSettings.opus_downmix ?? presetSettings.opusDownmix) !== false,
+    },
+    destCategory: resolveDestCategory(spec.destCategory, mounts),
+    naming: spec.naming ? { ...DEFAULT_NAMING, ...spec.naming } : prev.naming,
+    collisionPolicy: spec.collisionPolicy ?? prev.collisionPolicy,
+  };
+}
+
+/// Hydrates wizard state from a previously executed full JobSpec (Repeat).
+function hydrateFromSpec(prev, spec, mounts) {
+  const options = spec?.options ?? {};
+  const settings = spec?.settings ?? {};
+  const pairs = Array.isArray(options.pairs)
+    ? options.pairs.map((pair) => ({
+        target: Array.isArray(pair) ? (pair[0] ?? '') : (pair?.target ?? ''),
+        source: Array.isArray(pair) ? (pair[1] ?? '') : (pair?.source ?? ''),
+      }))
+    : [];
+  return {
+    ...prev,
+    moduleId: spec?.module ?? prev.moduleId,
+    sourcePath: spec?.video || prev.sourcePath,
+    secondaryPath: spec?.sub ?? '',
+    pairs,
+    subSource: 'mount',
+    uploadedSub: null,
+    analysis: null,
+    secondaryAnalysis: null,
+    activeGroupIdx: 0,
+    groupSelections: { ...(options.groupSelections ?? {}) },
+    namingTouched: true,
+    opusSettings: {
+      enabled: (settings.opus_mode ?? settings.opusMode ?? options.opusMode) === 'always',
+      bitrate:
+        Number(settings.opus_bitrate ?? settings.opusBitrate) || prev.opusSettings.bitrate,
+      downmix: (settings.opus_downmix ?? settings.opusDownmix) !== false,
+    },
+    destCategory: resolveDestCategory(spec?.destCategory, mounts),
+    naming: spec?.naming ? { ...DEFAULT_NAMING, ...spec.naming } : prev.naming,
+    collisionPolicy: spec?.collisionPolicy ?? prev.collisionPolicy,
+  };
+}
+
 // Builds the camelCase web JobSpec consumed by `POST /api/jobs`. Track specs
 // are track-id strings, matching `resolve_track_spec` in the CLI bridge.
-function buildJobSpec(state) {
+function buildJobSpec(state, settings) {
   const isOpusModule = OPUS_MODULES.includes(state.moduleId);
   const opusEnabled = isOpusModule && state.opusSettings.enabled;
+  const needsSecondary =
+    TWO_INPUT_MODULES.includes(state.moduleId) || state.moduleId === 'sync_subs';
 
-  const settings = {};
+  // Forwarded shared defaults; the backend merges `<config_dir>/config.json`
+  // underneath the job settings, so these keep headless jobs consistent with
+  // the persisted configuration even before the merge lands.
+  const settingsOut = {
+    auto_audio: Boolean(settings?.auto_audio ?? settings?.autoAudio ?? true),
+    auto_subs: Boolean(settings?.auto_subs ?? settings?.autoSubs ?? true),
+    enable_max_offset: Boolean(
+      settings?.enable_max_offset ?? settings?.enableMaxOffset ?? false,
+    ),
+    max_offset: Number(settings?.max_offset ?? settings?.maxOffset ?? 1) || 1,
+  };
   if (isOpusModule) {
-    settings.opus_mode = opusEnabled ? 'always' : 'off';
-    settings.opus_bitrate = Number(state.opusSettings.bitrate) || 128;
-    settings.opus_downmix = Boolean(state.opusSettings.downmix);
+    settingsOut.opus_mode = opusEnabled ? 'always' : 'off';
+    settingsOut.opus_bitrate = Number(state.opusSettings.bitrate) || 128;
+    settingsOut.opus_downmix = Boolean(state.opusSettings.downmix);
   }
 
   const groupSelections = {};
   const groupCount = Math.max(state.analysis?.groups?.length ?? 0, 1);
   for (let idx = 0; idx < groupCount; idx += 1) {
-    const key = String(idx);
-    const base = state.groupSelections[key] ?? {};
-    const singles = { ...(base.singles ?? {}) };
-    if (state.defaultAudio) singles.default_audio = state.defaultAudio;
-    if (state.defaultSub) singles.default_sub = state.defaultSub;
-    if (state.forcedSub) singles.forced_sub = state.forcedSub;
-    const selection = { ...base, singles };
-    const edits = Object.entries(state.metadataEdits)
-      .filter(([, value]) => value && (value.language || value.name))
-      .map(([trackId, value]) => ({
-        trackId: Number(trackId),
-        language: value.language || null,
-        name: value.name || null,
-      }));
-    if (edits.length > 0) selection.metadataEdits = edits;
-    groupSelections[key] = selection;
+    groupSelections[String(idx)] = state.groupSelections[String(idx)] ?? {};
   }
+
+  // Server-managed subtitle uploads (phone upload / OpenSubtitles download)
+  // are cleaned up once the job reaches a terminal state; only reference
+  // them when they actually came from one of those managed channels.
+  const managedOrigin =
+    state.uploadedSub?.origin === 'upload' || state.uploadedSub?.origin === 'opensubtitles';
+  const uploads = managedOrigin && state.uploadedSub?.path ? [state.uploadedSub.path] : [];
 
   return {
     module: state.moduleId,
     video: state.sourcePath,
-    sub: state.moduleId === 'sync_subs' ? state.secondaryPath : '',
+    sub: needsSecondary ? state.secondaryPath : '',
     output: '',
-    settings,
+    settings: settingsOut,
     options: {
       groupSelections,
       pairs: (state.pairs ?? []).map((pair) => [pair.target, pair.source]),
       opusMode: opusEnabled ? 'always' : 'off',
     },
+    uploads,
     destCategory: state.destCategory || '',
     naming: state.naming ?? DEFAULT_NAMING,
     collisionPolicy: state.collisionPolicy || 'suffix',
@@ -154,31 +245,37 @@ function buildJobSpec(state) {
 }
 
 export function WorkflowWizard({ launch, mounts, presets, settings, onClose, onEnqueued }) {
-  const [state, setState] = useState(() => ({
-    step: 1,
-    sourcePath: launch?.sourcePath ?? '',
-    moduleId: launch?.initialModule ?? '',
-    presetId: launch?.initialPreset?.name ?? '',
-    secondaryPath: '',
-    pairs: [],
-    subSource: 'mount',
-    uploadedSub: null,
-    analysis: null,
-    activeGroupIdx: 0,
-    groupSelections: {},
-    defaultAudio: '',
-    defaultSub: '',
-    forcedSub: '',
-    metadataEdits: {},
-    opusSettings: {
-      enabled: (settings?.opus_mode ?? settings?.opusMode) === 'always',
-      bitrate: Number(settings?.opus_bitrate ?? settings?.opusBitrate) || 128,
-      downmix: (settings?.opus_downmix ?? settings?.opusDownmix) !== false,
-    },
-    destCategory: launch?.initialPreset?.spec?.destCategory ?? '',
-    naming: launch?.initialPreset?.spec?.naming ?? DEFAULT_NAMING,
-    collisionPolicy: launch?.initialPreset?.spec?.collisionPolicy ?? 'suffix',
-  }));
+  const [state, setState] = useState(() => {
+    const base = {
+      step: 1,
+      sourcePath: launch?.sourcePath ?? '',
+      moduleId: launch?.initialModule ?? '',
+      presetId: launch?.initialPreset?.name ?? '',
+      secondaryPath: '',
+      sourceIsDir: Boolean(launch?.sourceIsDir),
+      pairs: [],
+      subSource: 'mount',
+      uploadedSub: null,
+      analysis: null,
+      secondaryAnalysis: null,
+      activeGroupIdx: 0,
+      groupSelections: {},
+      namingTouched: false,
+      opusSettings: {
+        enabled: (settings?.opus_mode ?? settings?.opusMode) === 'always',
+        bitrate: Number(settings?.opus_bitrate ?? settings?.opusBitrate) || 128,
+        downmix: (settings?.opus_downmix ?? settings?.opusDownmix) !== false,
+      },
+      destCategory: '',
+      naming: DEFAULT_NAMING,
+      collisionPolicy: 'suffix',
+    };
+    // Repeat re-hydrates the full stored JobSpec; a preset launch hydrates
+    // module, per-group selections, Opus settings and destination up front.
+    if (launch?.repeatSpec) return hydrateFromSpec(base, launch.repeatSpec, mounts);
+    if (launch?.initialPreset) return hydrateFromPreset(base, launch.initialPreset, mounts);
+    return base;
+  });
   // Latest completed analysis fetch: { path, error }. A fetch is in flight
   // while it does not yet match the effective source, so `analysisLoading`
   // is derived rather than stored (no setState inside the fetch effect).
@@ -197,20 +294,40 @@ export function WorkflowWizard({ launch, mounts, presets, settings, onClose, onE
     state.step === 1 ? step1Ready : state.step === 2 ? Boolean(state.sourcePath) : true;
 
   const analysisLoading =
-    state.step === 2 && Boolean(state.sourcePath) && analysisFetch?.path !== state.sourcePath;
+    state.step >= 2 && Boolean(state.sourcePath) && analysisFetch?.path !== state.sourcePath;
   const analysisError =
     analysisFetch?.path === state.sourcePath ? analysisFetch.error : null;
 
-  // Pre-flight track analysis for Step 2 (re-runs when the source changes).
+  // Pre-flight track analysis for Step 2 (and the jump-to-review shortcut,
+  // which lands on Step 3 directly). Re-runs when the source changes.
   useEffect(() => {
-    if (state.step !== 2 || !state.sourcePath) return undefined;
+    if (state.step < 2 || !state.sourcePath) return undefined;
     if (state.analysis && state.analysis.path === state.sourcePath) return undefined;
     let active = true;
     api
       .analyze(state.sourcePath)
       .then((result) => {
         if (!active) return;
-        setState((prev) => ({ ...prev, analysis: result, activeGroupIdx: 0 }));
+        setState((prev) => {
+          const detected = result?.detected ?? null;
+          // Seed the naming form from the detection hints unless the user or
+          // a preset already configured naming fields.
+          if (prev.namingTouched || !detected) {
+            return { ...prev, analysis: result, activeGroupIdx: 0 };
+          }
+          return {
+            ...prev,
+            analysis: result,
+            activeGroupIdx: 0,
+            naming: {
+              ...prev.naming,
+              mediaKind: detected.mediaKind || prev.naming.mediaKind,
+              title: detected.title || prev.naming.title,
+              year: detected.year || prev.naming.year,
+              season: detected.season || prev.naming.season,
+            },
+          };
+        });
         setAnalysisFetch({ path: state.sourcePath, error: null });
       })
       .catch((err) => {
@@ -225,6 +342,35 @@ export function WorkflowWizard({ launch, mounts, presets, settings, onClose, onE
       active = false;
     };
   }, [state.step, state.sourcePath, state.analysis, setState]);
+
+  // Two-input modules (injection, custom_merge, sync_subs_mkv) also analyze
+  // the secondary input so Step 2 can offer its track selections: the
+  // injection reference track and the sync_subs_mkv source tracks live there.
+  const needsSecondaryAnalysis =
+    TWO_INPUT_MODULES.includes(state.moduleId) && Boolean(state.secondaryPath);
+  useEffect(() => {
+    if (state.step < 2 || !needsSecondaryAnalysis) return undefined;
+    if (
+      state.secondaryAnalysis &&
+      state.secondaryAnalysis.path === state.secondaryPath
+    ) {
+      return undefined;
+    }
+    let active = true;
+    api
+      .analyze(state.secondaryPath)
+      .then((result) => {
+        if (!active) return;
+        setState((prev) => ({ ...prev, secondaryAnalysis: result }));
+      })
+      .catch(() => {
+        if (!active) return;
+        setState((prev) => ({ ...prev, secondaryAnalysis: null }));
+      });
+    return () => {
+      active = false;
+    };
+  }, [state.step, state.moduleId, state.secondaryPath, state.secondaryAnalysis, needsSecondaryAnalysis]);
 
   const retryAnalysis = useCallback(() => {
     setAnalysisFetch(null);
@@ -303,48 +449,15 @@ export function WorkflowWizard({ launch, mounts, presets, settings, onClose, onE
     };
   }, [previewKey, previewFetch, state.destCategory, previewFiles, state.naming, state.collisionPolicy]);
 
-  // Applies a saved preset: module, language-track selections, Opus settings
+  // Applies a saved preset: module, per-group track selections, Opus settings
   // and destination configuration. Module-specific inputs are reset first so
   // stale selections from the previous module never leak into the job.
   const applyPreset = useCallback(
     (preset) => {
       if (!preset || typeof preset !== 'object') return;
-      const spec = preset.spec ?? {};
-      const options = spec.options ?? {};
-      const selections = options.groupSelections ?? {};
-      const base = selections['0'] ?? Object.values(selections)[0] ?? {};
-      const baseSingles = base.singles ?? {};
-      const presetSettings = spec.settings ?? {};
-      const opusMode = presetSettings.opus_mode ?? presetSettings.opusMode ?? options.opusMode;
-
-      setState((prev) => ({
-        ...prev,
-        moduleId: spec.module ?? prev.moduleId,
-        presetId: preset.name ?? '',
-        secondaryPath: '',
-        pairs: [],
-        subSource: 'mount',
-        uploadedSub: null,
-        analysis: null,
-        activeGroupIdx: 0,
-        groupSelections: { ...selections },
-        defaultAudio: baseSingles.default_audio ?? baseSingles.defaultAudio ?? '',
-        defaultSub: baseSingles.default_sub ?? baseSingles.defaultSub ?? '',
-        forcedSub: baseSingles.forced_sub ?? baseSingles.forcedSub ?? '',
-        metadataEdits: {},
-        opusSettings: {
-          enabled: opusMode === 'always',
-          bitrate:
-            Number(presetSettings.opus_bitrate ?? presetSettings.opusBitrate) ||
-            prev.opusSettings.bitrate,
-          downmix: (presetSettings.opus_downmix ?? presetSettings.opusDownmix) !== false,
-        },
-        destCategory: spec.destCategory ?? prev.destCategory,
-        naming: spec.naming ? { ...DEFAULT_NAMING, ...spec.naming } : prev.naming,
-        collisionPolicy: spec.collisionPolicy ?? prev.collisionPolicy,
-      }));
+      setState((prev) => hydrateFromPreset(prev, preset, mounts));
     },
-    [setState],
+    [setState, mounts],
   );
 
   // Builds the fully constructed JobSpec and submits it via `api.createJob`.
@@ -353,14 +466,18 @@ export function WorkflowWizard({ launch, mounts, presets, settings, onClose, onE
     setSubmitting(true);
     setQueueError(null);
     try {
-      const job = await api.createJob(buildJobSpec(state));
+      const job = await api.createJob(buildJobSpec(state, settings));
       if (onEnqueued) onEnqueued(job);
       if (onClose) onClose();
     } catch (err) {
       setQueueError(err?.message ?? 'Could not queue the job.');
       setSubmitting(false);
     }
-  }, [state, submitting, onEnqueued, onClose]);
+  }, [state, settings, submitting, onEnqueued, onClose]);
+
+  // Output modules require a destination category before the job can be
+  // queued; in-place modules modify the source files directly.
+  const canQueue = step1Ready && (isInPlace || Boolean(state.destCategory)) && !submitting;
 
   const step3Label = isInPlace ? 'Review' : STEP_LABELS[2];
   const stepLabels = [STEP_LABELS[0], STEP_LABELS[1], step3Label];
@@ -419,6 +536,7 @@ export function WorkflowWizard({ launch, mounts, presets, settings, onClose, onE
             state={state}
             setState={setState}
             analysis={state.analysis}
+            secondaryAnalysis={state.secondaryAnalysis}
             loading={analysisLoading}
             error={analysisError}
             onRetry={retryAnalysis}
@@ -461,8 +579,13 @@ export function WorkflowWizard({ launch, mounts, presets, settings, onClose, onE
           <button
             type="button"
             className="btn btn-primary"
-            disabled={!step1Ready || submitting}
+            disabled={!canQueue}
             onClick={handleEnqueue}
+            title={
+              !isInPlace && !state.destCategory
+                ? 'Select a destination category first'
+                : undefined
+            }
           >
             {submitting ? 'Queueing…' : 'Queue job'}
           </button>

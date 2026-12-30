@@ -142,6 +142,20 @@ export default function App() {
             ),
           );
           break;
+        case 'job_log': {
+          // Live console lines stream in between job updates; mirror the
+          // backend's 500-line cap so memory stays bounded.
+          if (event.job_id && typeof event.line === 'string') {
+            setJobs((prev) =>
+              prev.map((job) => {
+                if (job.id !== event.job_id) return job;
+                const logs = [...(Array.isArray(job.logs) ? job.logs : []), event.line];
+                return { ...job, logs: logs.slice(-500) };
+              }),
+            );
+          }
+          break;
+        }
         default:
           break;
       }
@@ -193,6 +207,7 @@ export default function App() {
     (payload) => {
       openWizard({
         sourcePath: payload?.sourcePath ?? '',
+        sourceIsDir: Boolean(payload?.isDir),
         initialModule: payload?.initialModule ?? '',
         initialPreset: null,
       });
@@ -218,10 +233,13 @@ export default function App() {
 
   const repeatJob = useCallback(
     (job) => {
+      // Repeat re-hydrates the full stored JobSpec (module, paths, track
+      // selections, destination and naming), not just the source and module.
       openWizard({
         sourcePath: String(job?.spec?.video ?? ''),
         initialModule: String(job?.spec?.module ?? ''),
         initialPreset: null,
+        repeatSpec: job?.spec ?? null,
       });
     },
     [openWizard],

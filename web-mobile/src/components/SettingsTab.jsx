@@ -10,10 +10,10 @@ import modules, { getModule } from '../modules.js';
 const TOOL_NAMES = ['mkvmerge', 'mkvextract', 'mkvpropedit', 'ffmpeg', 'ffsubsync'];
 
 const DEFAULT_FORM = {
-  auto_audio: false,
-  auto_subs: false,
+  auto_audio: true,
+  auto_subs: true,
   enable_max_offset: false,
-  max_offset: 0,
+  max_offset: 1,
   opus_mode: 'off',
   opus_bitrate: 128,
   opus_downmix: true,
@@ -120,6 +120,9 @@ const STYLES = `
 }
 
 .st-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   font-size: 0.78rem;
 }
 
@@ -226,25 +229,46 @@ const STYLES = `
   text-align: right;
   min-width: 0;
 }
+
+@media (pointer: coarse) {
+  .st-toggle {
+    width: 72px;
+    height: 44px;
+  }
+
+  .st-toggle::after {
+    top: 12px;
+    left: 12px;
+    width: 20px;
+    height: 20px;
+  }
+
+  .st-toggle:checked::after {
+    transform: translateX(28px);
+  }
+}
 `;
 
 function formFromSettings(settings) {
   const src = settings && typeof settings === 'object' ? settings : {};
   return {
     ...DEFAULT_FORM,
-    auto_audio: Boolean(src.auto_audio ?? src.autoAudio ?? false),
-    auto_subs: Boolean(src.auto_subs ?? src.autoSubs ?? false),
+    auto_audio: Boolean(src.auto_audio ?? src.autoAudio ?? true),
+    auto_subs: Boolean(src.auto_subs ?? src.autoSubs ?? true),
     enable_max_offset: Boolean(src.enable_max_offset ?? src.enableMaxOffset ?? false),
-    max_offset: Number(src.max_offset ?? src.maxOffset ?? 0) || 0,
+    max_offset: Number(src.max_offset ?? src.maxOffset ?? 1) || 1,
     opus_mode: src.opus_mode === 'always' || src.opusMode === 'always' ? 'always' : 'off',
     opus_bitrate: Number(src.opus_bitrate ?? src.opusBitrate ?? 128) || 128,
     opus_downmix: Boolean(src.opus_downmix ?? src.opusDownmix ?? true),
   };
 }
 
+// The backend masks stored secrets as `abcd...wxyz` (or `****` for secrets
+// shorter than 8 chars); masked previews must never be echoed back as new
+// values.
 function isMaskedSecret(value) {
   const text = String(value ?? '');
-  return text.includes('...');
+  return text === '****' || text.includes('...');
 }
 
 function ToggleRow({ label, hint, checked, disabled, onChange }) {
@@ -320,6 +344,10 @@ function PresetManager({ presets, onPresetsChanged }) {
             options: {
               groupSelections: {
                 0: {
+                  // Full audio/subs specs alongside the default-flag singles,
+                  // so the wizard can restore the whole selection.
+                  audio: audioTags,
+                  subs: subTags,
                   singles: {
                     default_audio: audioTags[0] ?? '',
                     default_sub: subTags[0] ?? '',
@@ -628,8 +656,8 @@ export function SettingsTab({ health, settings, presets, authRequired, onSetting
                 id="st-max-offset"
                 className="input mono"
                 type="number"
-                step="0.1"
-                min="0"
+                step="1"
+                min="1"
                 value={form.max_offset}
                 disabled={!form.enable_max_offset}
                 onChange={(event) => setField('max_offset', event.target.value)}
@@ -667,7 +695,7 @@ export function SettingsTab({ health, settings, presets, authRequired, onSetting
             </div>
           </div>
           <ToggleRow
-            label="Opus downmix to mono"
+            label="Opus downmix to stereo"
             hint="Collapse multichannel audio before encoding."
             checked={form.opus_downmix}
             disabled={form.opus_mode !== 'always'}

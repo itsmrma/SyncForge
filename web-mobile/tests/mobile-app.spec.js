@@ -32,11 +32,12 @@ const HEALTH = {
   },
 };
 
+// Mirrors the real backend defaults: audio/subtitle sync on, offset 1s.
 const DEFAULT_SETTINGS = {
-  auto_audio: false,
-  auto_subs: false,
+  auto_audio: true,
+  auto_subs: true,
   enable_max_offset: false,
-  max_offset: 0,
+  max_offset: 1,
   opus_mode: 'off',
   opus_bitrate: 128,
   opus_downmix: true,
@@ -301,7 +302,11 @@ async function routeApi(page, state) {
     if (path === '/api/fs/list' && method === 'GET') {
       return json({ entries: listFs(url.searchParams.get('path') ?? '') });
     }
-    if (path === '/api/fs/mkdir' && method === 'POST') return noContent();
+    if (path === '/api/fs/mkdir' && method === 'POST') {
+      const body = request.postDataJSON() ?? {};
+      const parent = body.parent ?? DEST_ROOT;
+      return json({ status: 'created', path: `${parent}/${body.name ?? ''}` });
+    }
     if (path === '/api/fs/delete-source' && method === 'POST') {
       state.deleteSourceCalls.push(request.postDataJSON() ?? {});
       return noContent();
@@ -312,6 +317,8 @@ async function routeApi(page, state) {
     if (path === '/api/match' && method === 'POST') {
       const body = request.postDataJSON() ?? {};
       state.matchCalls.push(body);
+      // Two pairs so the adjacent-source swap is observable; the second pair
+      // exercises the "unmatched items" rendering with one leftover source.
       return json({
         pairs: [
           {
@@ -321,7 +328,16 @@ async function routeApi(page, state) {
             targetName: baseName(body.target),
             sourceName: baseName(body.source),
           },
+          {
+            episodeKey: 'S01E02',
+            target: `${SOURCE_ROOT}/Show.S01E02.mkv`,
+            source: `${SOURCE_ROOT}/Show.S01E03.mkv`,
+            targetName: 'Show.S01E02.mkv',
+            sourceName: 'Show.S01E03.mkv',
+          },
         ],
+        unmatchedTargets: [],
+        unmatchedSources: [`${SOURCE_ROOT}/Show.S01E04.mkv`],
       });
     }
     if (path === '/api/naming/preview' && method === 'POST') {
@@ -354,9 +370,17 @@ async function routeApi(page, state) {
     }
     if (path === '/api/opensubtitles/download' && method === 'POST') {
       state.downloadCalls.push(request.postDataJSON() ?? {});
+      const saved = '/tmp/syncforge/uploads/Batch.Show.S01.1080p.WEB-DL.eng.srt';
+      // The real backend emits both camelCase and snake_case field names.
       return json({
-        path: '/tmp/syncforge/uploads/Batch.Show.S01.1080p.WEB-DL.eng.srt',
+        status: 'saved',
+        path: saved,
+        outputPath: saved,
+        output_path: saved,
+        fileId: 'os-1',
+        file_id: 'os-1',
         fileName: 'Batch.Show.S01.1080p.WEB-DL.eng.srt',
+        file_name: 'Batch.Show.S01.1080p.WEB-DL.eng.srt',
       });
     }
     if (path === '/api/jobs' && method === 'GET') return json(state.jobs);
@@ -544,10 +568,20 @@ test('guided workflow runs a multi-group batch through presets, groups, Opus, de
   const spec = backend.jobSpecs[0];
   expect(spec.module).toBe('stream_manager');
   expect(spec.video).toBe(`${SOURCE_ROOT}/Batch.Show.S01`);
-  expect(spec.settings).toEqual({ opus_mode: 'always', opus_bitrate: 192, opus_downmix: true });
+  // Shared settings defaults are forwarded alongside the module's Opus config.
+  expect(spec.settings).toEqual({
+    auto_audio: true,
+    auto_subs: true,
+    enable_max_offset: false,
+    max_offset: 1,
+    opus_mode: 'always',
+    opus_bitrate: 192,
+    opus_downmix: true,
+  });
   expect(spec.options.opusMode).toBe('always');
   expect(spec.options.groupSelections['0'].keep).toEqual(['1', '2', '9']);
   expect(spec.options.groupSelections['0'].singles).toEqual({ default_audio: 'eng', default_sub: 'eng' });
+  expect(spec.uploads).toEqual([]);
   expect(spec.destCategory).toBe(`${DEST_ROOT}/Movies`);
   expect(spec.collisionPolicy).toBe('overwrite');
 });
@@ -582,10 +616,19 @@ test('injection module pairs two inputs and swaps a pair on tap', async ({ page 
     /target[\s\S]*Show\.S01E01\.mkv[\s\S]*source[\s\S]*Show\.S01E02\.mkv/i,
   );
 
-  // Tap-to-swap exchanges target and source.
+  // Unmatched matcher sources are surfaced below the pair list.
+  await expect(wizard).toContainText('Unmatched');
+  await expect(wizard).toContainText('Show.S01E04.mkv');
+
+  // Tap-to-swap exchanges the SOURCE of this pair with the source of the
+  // adjacent pair; targets stay bound to their own episode keys.
   await wizard.getByRole('button', { name: 'Swap pair 1' }).click();
   expect(await pairRow.innerText()).toMatch(
-    /target[\s\S]*Show\.S01E02\.mkv[\s\S]*source[\s\S]*Show\.S01E01\.mkv/i,
+    /target[\s\S]*Show\.S01E01\.mkv[\s\S]*source[\s\S]*Show\.S01E03\.mkv/i,
+  );
+  const secondPairRow = wizard.getByRole('listitem').filter({ hasText: 'S01E02' });
+  expect(await secondPairRow.innerText()).toMatch(
+    /target[\s\S]*Show\.S01E02\.mkv[\s\S]*source[\s\S]*Show\.S01E02\.mkv/i,
   );
 });
 
@@ -701,6 +744,110 @@ test('edit_metadata edits track metadata in Step 2 and reviews the edits in-plac
   await expect(edits).toContainText('spa');
   await expect(edits).toContainText('Spanish dub');
   await expect(wizard.getByRole('region', { name: 'Destination category' })).toHaveCount(0);
+});
+
+// --- review-gap coverage: 2-input enqueue, job_log streaming, settings persistence
+
+test('injection enqueues both inputs with shared settings defaults and toggled import booleans', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Launch Waveform Audio Sync & Merge' }).click();
+
+  const wizard = page.getByRole('region', { name: 'Workflow wizard' });
+  await wizard
+    .getByRole('region', { name: 'Source' })
+    .getByRole('button', { name: /Show S01 E01/ })
+    .click();
+  await wizard
+    .getByRole('region', { name: 'Second input' })
+    .getByRole('button', { name: /Show S01 E02/ })
+    .click();
+
+  // Step 2 renders the injection sync/import confirmations; the reference
+  // selector probes the SECONDARY input's analyzed tracks (enabled once the
+  // secondary analysis lands).
+  await wizard.getByRole('button', { name: 'Continue' }).click();
+  const options = wizard.getByRole('region', { name: 'Sync and import options' });
+  await expect(options).toBeVisible();
+  await expect(
+    options.getByRole('checkbox', { name: 'Import audio from the source' }),
+  ).toBeChecked();
+  const refSelect = wizard.getByRole('combobox', {
+    name: /Reference audio track \(source file\)/,
+  });
+  await expect(refSelect).toBeVisible();
+  await expect(refSelect).toBeEnabled();
+
+  // Toggle one boolean off so the change is recorded in groupSelections.
+  await options.getByRole('checkbox', { name: 'Import audio from the source' }).uncheck();
+
+  await wizard.getByRole('button', { name: 'Continue' }).click();
+  await wizard.getByRole('button', { name: 'Movies', exact: true }).click();
+  await wizard.getByRole('button', { name: 'Queue job' }).click();
+
+  const spec = backend.jobSpecs[0];
+  expect(spec.module).toBe('injection');
+  expect(spec.video).toBe(`${SOURCE_ROOT}/Show.S01E01.mkv`);
+  // The secondary input travels as `sub`; no managed uploads for mounted files.
+  expect(spec.sub).toBe(`${SOURCE_ROOT}/Show.S01E02.mkv`);
+  expect(spec.uploads).toEqual([]);
+  expect(spec.settings).toEqual({
+    auto_audio: true,
+    auto_subs: true,
+    enable_max_offset: false,
+    max_offset: 1,
+    opus_mode: 'off',
+    opus_bitrate: 128,
+    opus_downmix: true,
+  });
+  expect(spec.options.groupSelections['0'].booleans).toEqual({ import_audio: false });
+});
+
+test('live job_log frames append to the running job console', async ({ page }) => {
+  backend.jobs = [RUNNING_JOB];
+  await page.goto('/');
+
+  const dock = page.getByRole('navigation', { name: 'Primary' });
+  await dock.getByRole('button', { name: /^Queue/ }).click();
+  const runningSection = page.getByRole('region', { name: 'Running jobs' });
+  const logToggle = runningSection.getByRole('button', { name: /Show log|Hide log/ });
+  await logToggle.click();
+  await expect(runningSection).toContainText('mkvmerge v102 (Little Houses) 64-bit');
+
+  // Broadcast a live log frame the same way the backend would, once the
+  // event socket has connected.
+  await expect
+    .poll(() => backend.sockets.length)
+    .toBeGreaterThan(0);
+  const frame = JSON.stringify({
+    type: 'job_log',
+    job_id: 'run-1',
+    line: '[ffsubsync] aligning Batch.Show.S01E03.mkv',
+  });
+  for (const socket of backend.sockets) {
+    socket.send(frame);
+  }
+
+  await expect(runningSection).toContainText('[ffsubsync] aligning Batch.Show.S01E03.mkv');
+});
+
+test('SettingsTab persists toggled defaults, forwards the offset step, and confirms the save', async ({ page }) => {
+  await page.goto('/');
+  const dock = page.getByRole('navigation', { name: 'Primary' });
+  await dock.getByRole('button', { name: 'Settings', exact: true }).click();
+
+  const main = page.getByRole('main');
+  await expect(main.getByRole('switch', { name: 'Automatic audio sync' })).toBeChecked();
+  await expect(main.getByRole('switch', { name: 'Opus downmix to stereo' })).toBeChecked();
+  await expect(main.getByLabel('Maximum offset (seconds)')).toHaveAttribute('step', '1');
+
+  await main.getByRole('switch', { name: 'Automatic audio sync' }).uncheck();
+  await main.getByRole('button', { name: 'Save settings' }).click();
+
+  await expect
+    .poll(() => backend.settings.auto_audio)
+    .toBe(false);
+  await expect(main).toContainText('Settings saved.');
+  expect(backend.apiCalls.some((call) => call === 'PUT /api/settings')).toBe(true);
 });
 
 // --- acceptance criterion 5: queue lifecycle and Delete source confirmation ----
