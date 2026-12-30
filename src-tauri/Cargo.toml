@@ -47,7 +47,7 @@ rustls = { version = "0.23", default-features = false, features = ["ring"] }
 url = "2"
 regex = "1"
 axum = { version = "0.8", features = ["ws", "multipart", "json", "macros"], optional = true }
-tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "fs", "signal", "time"], optional = true }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "fs", "signal", "time", "net"], optional = true }
 tower-http = { version = "0.6", features = ["fs", "trace", "set-header"], optional = true }
 futures-util = { version = "0.3", optional = true }
 hmac = { version = "0.12", optional = true }

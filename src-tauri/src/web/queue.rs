@@ -382,6 +382,7 @@ pub(crate) fn cleanup_job_artifacts(config_dir: &Path, spec: &JobSpec, staging: 
 
 /// CRUD store for named [`Preset`]s, persisted atomically to
 /// `<config_dir>/presets.json`.
+#[derive(Clone)]
 pub struct PresetStore {
     path: PathBuf,
 }
