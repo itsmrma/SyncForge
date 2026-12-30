@@ -19,7 +19,7 @@ concurrency:
 jobs:
   web:
     name: Frontend & Docs Checks
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm
     steps:
       - name: Checkout code
         uses: actions/checkout@v7
@@ -56,7 +56,7 @@ jobs:
 
   web-mobile:
     name: Mobile Frontend Checks
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm
     steps:
       - name: Checkout code
         uses: actions/checkout@v7
@@ -86,7 +86,7 @@ jobs:
 
   web-backend:
     name: Headless Web Backend Checks
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-24.04-arm
     steps:
       - name: Checkout code
         uses: actions/checkout@v7
@@ -105,7 +105,7 @@ jobs:
 
   rust-backend:
     name: Rust Backend Checks
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-24.04-arm
     steps:
       - name: Checkout code
         uses: actions/checkout@v7
@@ -151,7 +151,7 @@ jobs:
 
   docker-smoke:
     name: Docker Image Smoke Test
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm
     steps:
       - name: Checkout code
         uses: actions/checkout@v7
