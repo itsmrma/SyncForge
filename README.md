@@ -29,6 +29,7 @@ turns Settings into a dedicated two-pane full-screen view, simplifies workspace 
 - **Headless CLI & Script Automation (`syncforge-cli`):** lightweight standalone CLI tool (compiled without WebView/GUI dependencies) supporting all 7 modules via CLI flags or `.json` workflow scripts, plus a built-in **CLI Command** generator in the GUI.
 - **Live Tool Detection (Portable Mode):** real-time indicators in Settings (**Settings → System & Updates**) showing whether external CLI tools (`mkvmerge`, `mkvextract`, `mkvpropedit`, `ffmpeg`, `ffsubsync`, `mpv`) are found in `PATH` or the local app directory, with green/red status badges and detected path tooltips.
 - **Online Subtitle Search (OpenSubtitles):** find, download, hash-match, and auto-align subtitles directly from `syncforge-cli opensubtitles` by title, IMDb/TMDb ID, episode, or exact 64-bit video `moviehash`, sharing credentials with GUI Settings.
+- **Docker & Mobile-First Web App (PWA):** self-host SyncForge as a headless Rust web server with an installable mobile PWA (`web-mobile/`) for managing files, workflows, presets, and the live job queue from a phone or browser.
 
 Track dialogs show MKVToolNix IDs, language, codec, names, and flags. The sidebar
 collapses to an icon rail, wraps long module titles onto multiple lines for full readability when resized, and prevents text selection during drag gestures. Use **File** or
@@ -90,6 +91,17 @@ SyncForge provides a lightweight, standalone CLI binary (**`syncforge-cli`**) co
 - **OpenSubtitles & Standalone Utilities**: Search, download, and auto-sync subtitles (`syncforge-cli opensubtitles`), extract tracks or font attachments (`syncforge-cli extract`), convert audio to Opus (`syncforge-cli convert-opus`), align standalone subtitle files (`syncforge-cli sync-sub`), and diagnose episode pairing (`syncforge-cli match`).
 - **Diagnostic Subcommands**: Inspect media (`syncforge-cli inspect`), calculate FFT audio delay (`syncforge-cli delay`), preview sync in `mpv` (`syncforge-cli preview`), and verify external tools (`syncforge-cli tools`).
 - See **[CLI.md](CLI.md)** for the complete CLI guide, flag reference, and JSON script examples.
+
+## Docker & Mobile Web App (PWA)
+
+SyncForge can also run headless in Docker, serving an installable mobile-first PWA (`web-mobile/`) backed by a JSON/WebSocket API.
+
+- **Pre-built `:dev` image (multi-arch `amd64` / `arm64`)**: automatically published from `main` to `ghcr.io/itsmrma/syncforge:dev`.
+- **Docker Compose**: run `docker compose up -d` using [`docker-compose.yml`](docker-compose.yml) (builds locally as `syncforge:local` on port `8080`, mounting `./media/source`, `./media/dest`, and `./config`).
+- **Environment variables**: `PUID`/`PGID`/`UMASK` for file ownership, plus optional `SYNCFORGE_PORT`, `SYNCFORGE_SOURCE_DIRS`, `SYNCFORGE_DEST_DIR`, `SYNCFORGE_CONFIG_DIR`, `SYNCFORGE_PASSWORD` (password protection), and `SYNCFORGE_BASE_PATH` (reverse-proxy sub-path).
+- **Mobile PWA features**:
+  - Add to Home Screen support (iOS & Android) with full-screen standalone layout (`100vh` fix for WebKit Bug 254868 + safe-area insets) and network-first HTML navigation in the service worker (`sw.js`) so installed apps receive updates on launch.
+  - Persistent **Display** text scale (`100%`, `115%`, `130%`, `145%`) under Settings, tap-to-home brand header, and reduced-motion-aware view/press animations.
 
 ## Run from source (Development)
 
@@ -162,10 +174,10 @@ Other useful development commands from the repository root:
 ## Development
 
 Rust backend code is under `src-tauri/src`, separated into `core`, `features`, and `ui`.
-React frontend source is under `web/src`, with separate components, module definitions,
-IPC bridge, and theme.
+React frontend source is under `web/src` (desktop GUI) and `web-mobile/src` (mobile PWA),
+with separate components, module definitions, IPC/API bridges, and themes.
 Rust regression, cancellation, and integration tests are in `src-tauri/tests`; browser
-integration tests are in `web/tests`.
+integration tests are in `web/tests` and `web-mobile/tests`.
 
 See [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) for structure, test, and build commands.
 

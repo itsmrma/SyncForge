@@ -1,6 +1,6 @@
 // Minimal app-shell service worker: caches the SPA shell for offline reuse
 // and never intercepts API or WebSocket traffic.
-const CACHE_NAME = 'syncforge-mobile-shell-v2';
+const CACHE_NAME = 'syncforge-mobile-shell-v3';
 const SHELL_ASSETS = ['./', './index.html', './manifest.webmanifest', './icon.svg'];
 
 self.addEventListener('install', (event) => {
@@ -27,6 +27,24 @@ self.addEventListener('fetch', (event) => {
 
   // Never touch API/WebSocket traffic or non-GET requests.
   if (request.method !== 'GET' || url.pathname.includes('/api/') || url.origin !== self.location.origin) {
+    return;
+  }
+
+  // Network-first for HTML navigations so installed PWAs pick up updated
+  // index.html (and its new hashed CSS/JS) on the next launch instead of
+  // staying stuck on a stale cached shell.
+  if (request.mode === 'navigate') {
+    event.respondWith(
+      fetch(request)
+        .then((response) => {
+          if (response.ok) {
+            const copy = response.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put('./index.html', copy));
+          }
+          return response;
+        })
+        .catch(() => caches.match('./index.html')),
+    );
     return;
   }
 
