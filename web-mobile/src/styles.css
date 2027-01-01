@@ -57,10 +57,13 @@
 }
 
 html,
-body {
+body,
+#root {
   margin: 0;
   padding: 0;
   height: 100%;
+  min-height: 100%;
+  background: var(--bg-root);
 }
 
 body {
@@ -84,6 +87,38 @@ p {
 h1,
 h2 {
   text-wrap: balance;
+}
+
+/* --- Text scale (Settings > Display) ----------------------------------------
+   The root font-size scales every rem-based size. At 115-145% scaled text must
+   wrap instead of pushing the document wider than the viewport (375px), so
+   shared rows, labels, and controls stay shrinkable and wrappable. */
+
+html[data-text-scale='115'] {
+  font-size: 115%;
+}
+
+html[data-text-scale='130'] {
+  font-size: 130%;
+}
+
+html[data-text-scale='145'] {
+  font-size: 145%;
+}
+
+.view-title,
+.view-desc,
+.section-label,
+.field-label,
+.field-hint {
+  min-width: 0;
+  overflow-wrap: break-word;
+}
+
+.job-row-head,
+.job-meta,
+.settings-row {
+  flex-wrap: wrap;
 }
 
 p {
@@ -130,8 +165,13 @@ code,
    shift during vertical scroll; only <main> (row 2) scrolls.
    -------------------------------------------------------------------------- */
 
+/* Fixed inset layout (not 100dvh) so iOS standalone PWAs fill the viewport
+   edge-to-edge behind the home indicator with no black gap below the dock. */
 .shell {
-  height: 100dvh;
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
   display: grid;
   grid-template-rows: auto minmax(0, 1fr) auto;
   overflow: hidden;
@@ -153,6 +193,29 @@ code,
   border-bottom: 1px solid var(--hairline);
 }
 
+/* Brand mark + title act as one home button; negative margins cancel the
+   padding so the header layout stays pixel-identical to a plain flex row. */
+.brand-home-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  flex: 1;
+  padding: 4px 6px;
+  margin: -4px -6px;
+  border: none;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+  border-radius: var(--radius-md);
+  transition: transform 120ms ease;
+}
+
+.brand-home-btn:focus-visible {
+  outline: 2px solid var(--indigo-light);
+  outline-offset: 2px;
+}
+
 .app-header .brand-mark {
   width: 30px;
   height: 30px;
@@ -165,7 +228,9 @@ code,
   flex: 1;
 }
 
-.app-header h1 {
+/* Phrasing content only inside <button>; block layout via display: block. */
+.app-header .brand-title {
+  display: block;
   font-size: 1.05rem;
   font-weight: 800;
   letter-spacing: -0.02em;
@@ -173,6 +238,7 @@ code,
 }
 
 .app-header .brand-subtitle {
+  display: block;
   font-size: 0.72rem;
   color: var(--text-secondary);
   font-family: var(--font-mono);
@@ -223,7 +289,12 @@ code,
   container-type: inline-size;
 }
 
-.workspace > * {
+.view-stage {
+  min-width: 0;
+}
+
+.workspace > *,
+.view-stage > * {
   min-width: 0;
 }
 
@@ -266,6 +337,13 @@ code,
   background: var(--bg-elevated);
   border: 1px solid var(--hairline);
   border-radius: var(--radius-md);
+  transition:
+    border-color 140ms ease,
+    background-color 140ms ease;
+}
+
+.card:hover {
+  border-color: var(--hairline-focus);
 }
 
 .card-icon {
@@ -344,7 +422,8 @@ code,
   cursor: pointer;
   transition:
     border-color 140ms ease,
-    background-color 140ms ease;
+    background-color 140ms ease,
+    transform 120ms ease;
 }
 
 .btn:hover {
@@ -475,7 +554,10 @@ code,
   background: transparent;
   color: var(--text-muted);
   cursor: pointer;
-  transition: color 140ms ease, background-color 140ms ease;
+  transition:
+    color 140ms ease,
+    background-color 140ms ease,
+    transform 120ms ease;
 }
 
 .dock-btn .dock-label {
@@ -517,9 +599,10 @@ code,
   position: fixed;
   inset: 0;
   z-index: 40;
+  width: 100%;
+  height: 100%;
   display: grid;
   grid-template-rows: auto minmax(0, 1fr) auto;
-  height: 100dvh;
   background: var(--bg-root);
 }
 
@@ -550,6 +633,9 @@ code,
   border-radius: var(--radius-sm);
   background: var(--bg-recessed);
   border: 1px solid var(--hairline);
+  transition:
+    background-color 140ms ease,
+    border-color 140ms ease;
 }
 
 .wizard-step-dot.done {
@@ -586,11 +672,14 @@ code,
 
 .job-list {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 8px;
+  min-width: 0;
 }
 
 .job-row {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 6px;
   min-width: 0;
   padding: 12px;
@@ -733,7 +822,8 @@ code,
 /* --- Login ------------------------------------------------------------------ */
 
 .login-screen {
-  height: 100dvh;
+  min-height: 100%;
+  height: 100%;
   display: grid;
   place-items: center;
   padding: calc(24px + var(--safe-top)) calc(20px + var(--safe-right))
@@ -756,15 +846,17 @@ code,
   border-radius: var(--radius-lg);
 }
 
-@starting-style {
-  .login-card {
-    opacity: 0;
-    transform: translateY(8px);
+@media (prefers-reduced-motion: no-preference) {
+  @starting-style {
+    .login-card {
+      opacity: 0;
+      transform: translateY(8px);
+    }
   }
-}
 
-.login-card {
-  transition: opacity 200ms ease, transform 200ms ease;
+  .login-card {
+    transition: opacity 200ms ease, transform 200ms ease;
+  }
 }
 
 .login-brand {
@@ -827,15 +919,17 @@ dialog::backdrop {
   overscroll-behavior: contain;
 }
 
-@starting-style {
-  dialog:modal {
-    opacity: 0;
-    transform: translateY(12px) scale(0.98);
+@media (prefers-reduced-motion: no-preference) {
+  @starting-style {
+    dialog:modal {
+      opacity: 0;
+      transform: translateY(12px) scale(0.98);
+    }
   }
-}
 
-dialog:modal {
-  transition: opacity 180ms ease, transform 180ms ease;
+  dialog:modal {
+    transition: opacity 180ms ease, transform 180ms ease;
+  }
 }
 
 dialog .dialog-head {
@@ -885,6 +979,7 @@ dialog .dialog-head h2 {
   color: var(--text-primary);
   cursor: pointer;
   flex-shrink: 0;
+  transition: transform 120ms ease;
 }
 
 .icon-btn:focus-visible {
@@ -892,15 +987,56 @@ dialog .dialog-head h2 {
   outline-offset: 2px;
 }
 
-/* --- Reduced motion ---------------------------------------------------------- */
+/* --- Motion feedback ----------------------------------------------------------
+   Entrance animations, press feedback, and View Transition timing are gated
+   behind `prefers-reduced-motion: no-preference` and stay compositor-only
+   (transform/opacity). Color and border transitions remain active for every
+   user, including reduced-motion preferences. */
 
-@media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
-    scroll-behavior: auto !important;
+@keyframes sf-view-in {
+  from {
+    opacity: 0;
+    transform: translateY(5px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes sf-wizard-in {
+  from {
+    opacity: 0;
+    transform: translateY(18px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .view-stage {
+    animation: sf-view-in 150ms cubic-bezier(0.2, 0, 0, 1);
+  }
+
+  .wizard {
+    animation: sf-wizard-in 180ms cubic-bezier(0.2, 0, 0, 1);
+  }
+
+  .btn:not(:disabled):active,
+  .icon-btn:not(:disabled):active,
+  .brand-home-btn:active {
+    transform: scale(0.97);
+  }
+
+  .dock-btn:active {
+    transform: scale(0.94);
+  }
+
+  ::view-transition-old(root),
+  ::view-transition-new(root) {
+    animation-duration: 150ms;
+    animation-timing-function: ease-out;
   }
 }

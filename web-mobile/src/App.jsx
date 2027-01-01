@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Icon } from './icons.jsx';
 import { api } from './api.js';
-import { runViewTransition } from './dialogHelpers.js';
+import { prefersReducedMotion, runViewTransition } from './dialogHelpers.js';
 import { FilesTab } from './components/FilesTab.jsx';
 import { ModulesTab } from './components/ModulesTab.jsx';
 import QueueTab from './components/QueueTab.jsx';
@@ -33,6 +33,7 @@ export default function App() {
   const [mountLabel, setMountLabel] = useState('');
   const [settings, setSettings] = useState(null);
   const [presets, setPresets] = useState([]);
+  const workspaceRef = useRef(null);
 
   // --- auth bootstrap -------------------------------------------------------
   useEffect(() => {
@@ -192,6 +193,20 @@ export default function App() {
     [tab],
   );
 
+  // Header brand tap: dismiss an open wizard and return to the Modules home
+  // tab; when already home, scroll the workspace back to the top instead.
+  const goHome = useCallback(() => {
+    if (wizardLaunch) setWizardLaunch(null);
+    if (tab !== 'modules') {
+      switchTab('modules');
+      return;
+    }
+    workspaceRef.current?.scrollTo({
+      top: 0,
+      behavior: prefersReducedMotion() ? 'auto' : 'smooth',
+    });
+  }, [tab, wizardLaunch, switchTab]);
+
   const openWizard = useCallback((launch) => {
     setWizardLaunch(launch);
   }, []);
@@ -302,11 +317,18 @@ export default function App() {
   return (
     <div className="shell">
       <header className="app-header">
-        <img className="brand-mark" src="./icon.svg" alt="" width={30} height={30} />
-        <div className="brand-text">
-          <h1>SyncForge</h1>
-          <p className="brand-subtitle">{mountLabel || 'Web workspace'}</p>
-        </div>
+        <button
+          type="button"
+          className="brand-home-btn"
+          onClick={goHome}
+          aria-label="SyncForge home"
+        >
+          <img className="brand-mark" src="./icon.svg" alt="" width={30} height={30} />
+          <span className="brand-text">
+            <span className="brand-title">SyncForge</span>
+            <span className="brand-subtitle">{mountLabel || 'Web workspace'}</span>
+          </span>
+        </button>
         <div className="header-actions">
           <button
             type="button"
@@ -331,34 +353,36 @@ export default function App() {
         ) : null}
       </header>
 
-      <main className="workspace">
-        {tab === 'files' ? (
-          <FilesTab mounts={mountRoots} onLaunchWizard={launchFromFiles} onContextChange={handleContextChange} />
-        ) : null}
-        {tab === 'modules' ? (
-          <ModulesTab presets={presets} onLaunchModule={launchModule} onLaunchPreset={launchPreset} />
-        ) : null}
-        {tab === 'queue' ? (
-          <QueueTab
-            jobs={enrichedJobs}
-            onCancelJob={cancelJob}
-            onRepeatJob={repeatJob}
-            onDeleteSource={deleteSource}
-          />
-        ) : null}
-        {tab === 'settings' ? (
-          <SettingsTab
-            health={health}
-            settings={settings}
-            presets={presets}
-            authRequired={auth.required}
-            onSettingsSaved={(result) => {
-              if (result && typeof result === 'object') setSettings(result);
-            }}
-            onPresetsChanged={reloadPresets}
-            onLogout={handleLogout}
-          />
-        ) : null}
+      <main className="workspace" ref={workspaceRef}>
+        <div key={tab} className="view-stage">
+          {tab === 'files' ? (
+            <FilesTab mounts={mountRoots} onLaunchWizard={launchFromFiles} onContextChange={handleContextChange} />
+          ) : null}
+          {tab === 'modules' ? (
+            <ModulesTab presets={presets} onLaunchModule={launchModule} onLaunchPreset={launchPreset} />
+          ) : null}
+          {tab === 'queue' ? (
+            <QueueTab
+              jobs={enrichedJobs}
+              onCancelJob={cancelJob}
+              onRepeatJob={repeatJob}
+              onDeleteSource={deleteSource}
+            />
+          ) : null}
+          {tab === 'settings' ? (
+            <SettingsTab
+              health={health}
+              settings={settings}
+              presets={presets}
+              authRequired={auth.required}
+              onSettingsSaved={(result) => {
+                if (result && typeof result === 'object') setSettings(result);
+              }}
+              onPresetsChanged={reloadPresets}
+              onLogout={handleLogout}
+            />
+          ) : null}
+        </div>
       </main>
 
       <nav className="dock" aria-label="Primary">

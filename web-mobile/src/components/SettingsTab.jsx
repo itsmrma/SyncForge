@@ -6,6 +6,13 @@ import { useCallback, useMemo, useState } from 'react';
 import { api } from '../api.js';
 import { Icon } from '../icons.jsx';
 import modules, { getModule } from '../modules.js';
+import {
+  DEFAULT_TEXT_SCALE,
+  TEXT_SCALE_OPTIONS,
+  applyTextScale,
+  loadTextScale,
+  saveTextScale,
+} from '../textScale.js';
 
 const TOOL_NAMES = ['mkvmerge', 'mkvextract', 'mkvpropedit', 'ffmpeg', 'ffsubsync'];
 
@@ -41,12 +48,74 @@ const STYLES = `
   padding: 8px 0;
 }
 
+.st-text-scale-row {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+
+.st-text-scale-row strong {
+  display: block;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.st-text-scale-row span {
+  display: block;
+  font-size: 0.75rem;
+  color: var(--text-muted);
+}
+
+.st-segmented {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+  min-width: 0;
+}
+
+.st-segmented-btn {
+  min-width: 0;
+  min-height: 40px;
+  padding: 8px 4px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-sm);
+  background: var(--bg-recessed);
+  color: var(--text-secondary);
+  font-size: 0.82rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    border-color 140ms ease,
+    background-color 140ms ease,
+    color 140ms ease,
+    transform 120ms ease;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .st-segmented-btn:active {
+    transform: scale(0.96);
+  }
+}
+
+.st-segmented-btn[aria-pressed='true'] {
+  background: rgba(99, 102, 241, 0.18);
+  border-color: var(--hairline-focus);
+  color: var(--indigo-light);
+}
+
+.st-segmented-btn:focus-visible {
+  outline: 2px solid var(--indigo-light);
+  outline-offset: 2px;
+}
+
 .st-toggle-row + .st-toggle-row {
   border-top: 1px solid var(--hairline);
 }
 
 .st-toggle-label {
   display: grid;
+  flex: 1;
   gap: 2px;
   min-width: 0;
 }
@@ -550,6 +619,13 @@ export function SettingsTab({ health, settings, presets, authRequired, onSetting
   const [settingsMessage, setSettingsMessage] = useState(null);
   const [settingsError, setSettingsError] = useState(null);
   const [loggingOut, setLoggingOut] = useState(false);
+  const [textScale, setTextScale] = useState(() => loadTextScale() || DEFAULT_TEXT_SCALE);
+
+  const handleTextScale = useCallback((scale) => {
+    saveTextScale(scale);
+    applyTextScale(scale);
+    setTextScale(scale);
+  }, []);
 
   const setField = useCallback((key, value) => {
     setOverrides((prev) => ({ ...(prev ?? {}), [key]: value }));
@@ -625,6 +701,31 @@ export function SettingsTab({ health, settings, presets, authRequired, onSetting
       <p className="view-desc">
         Shared configuration, quick presets, and the bundled toolchain status.
       </p>
+
+      <section aria-label="Display">
+        <h2 className="section-label">Display</h2>
+        <div className="st-card">
+          <div className="st-text-scale-row">
+            <div className="st-toggle-label">
+              <strong>Text size &amp; zoom</strong>
+              <span>Adjusts text size across the mobile interface.</span>
+            </div>
+            <div className="st-segmented" role="group" aria-label="Text size">
+              {TEXT_SCALE_OPTIONS.map((option) => (
+                <button
+                  key={option.id}
+                  type="button"
+                  className="st-segmented-btn"
+                  aria-pressed={textScale === option.id}
+                  onClick={() => handleTextScale(option.id)}
+                >
+                  {option.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      </section>
 
       <section aria-label="Sync and audio settings">
         <h2 className="section-label">Sync & Audio</h2>

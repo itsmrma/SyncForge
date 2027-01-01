@@ -74,13 +74,16 @@ const STYLES = `
 
 .qt-progress {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 6px;
+  min-width: 0;
 }
 
 .qt-progress-head {
   display: flex;
   justify-content: space-between;
   gap: 8px;
+  min-width: 0;
   font-size: 0.75rem;
   color: var(--text-secondary);
 }
