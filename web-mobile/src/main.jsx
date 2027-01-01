@@ -1,7 +1,10 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import App from './App.jsx';
+import { applyTextScale, loadTextScale } from './textScale.js';
 import './styles.css';
+
+applyTextScale(loadTextScale());
 
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {

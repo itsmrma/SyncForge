@@ -89,6 +89,38 @@ h2 {
   text-wrap: balance;
 }
 
+/* --- Text scale (Settings > Display) ----------------------------------------
+   The root font-size scales every rem-based size. At 115-145% scaled text must
+   wrap instead of pushing the document wider than the viewport (375px), so
+   shared rows, labels, and controls stay shrinkable and wrappable. */
+
+html[data-text-scale='115'] {
+  font-size: 115%;
+}
+
+html[data-text-scale='130'] {
+  font-size: 130%;
+}
+
+html[data-text-scale='145'] {
+  font-size: 145%;
+}
+
+.view-title,
+.view-desc,
+.section-label,
+.field-label,
+.field-hint {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.job-row-head,
+.job-meta,
+.settings-row {
+  flex-wrap: wrap;
+}
+
 p {
   text-wrap: pretty;
 }

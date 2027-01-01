@@ -959,3 +959,122 @@ test('LoginView blocks the app until the password login succeeds', async ({ page
     .poll(() => backend.apiCalls.some((call) => call.startsWith('GET /api/health')))
     .toBe(true);
 });
+
+// --- MAT-48: header brand button navigates home from every tab ---------------
+
+test('header brand button returns to the Modules home from Files, Queue, and Settings', async ({ page }) => {
+  await page.goto('/');
+  const dock = page.getByRole('navigation', { name: 'Primary' });
+  const brand = page.getByRole('button', { name: /syncforge home/i });
+  await expect(brand).toBeVisible();
+
+  for (const [tab, title] of [
+    ['Files', 'Files'],
+    ['Queue', 'Queue'],
+    ['Settings', 'Settings'],
+  ]) {
+    await dock.getByRole('button', { name: tab, exact: true }).click();
+    await expect(page.getByRole('main').getByRole('heading', { name: title, exact: true })).toBeVisible();
+
+    await brand.click();
+    await expect(
+      page.getByRole('main').getByRole('heading', { name: 'Processing Modules', exact: true }),
+    ).toBeVisible();
+    await expect(dock.getByRole('button', { name: 'Modules', exact: true })).toHaveAttribute(
+      'aria-current',
+      'page',
+    );
+  }
+});
+
+// --- MAT-48: text size option applies, persists, and never overflows ----------
+
+test('text size 130% and 145% scale text immediately, persist across reload, and keep zero overflow at 375x812', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.goto('/');
+  const dock = page.getByRole('navigation', { name: 'Primary' });
+
+  const baseFontSize = await page.evaluate(() =>
+    parseFloat(getComputedStyle(document.body).fontSize),
+  );
+
+  await dock.getByRole('button', { name: 'Settings', exact: true }).click();
+  const group = page.getByRole('group', { name: 'Text size' });
+  await expect(group).toBeVisible();
+  await expect(group.getByRole('button', { name: '100%', exact: true })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+
+  // 130%: the computed body font-size grows immediately (no save step).
+  await group.getByRole('button', { name: '130%', exact: true }).click();
+  await expect(group.getByRole('button', { name: '130%', exact: true })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await expect
+    .poll(() => page.evaluate(() => parseFloat(getComputedStyle(document.body).fontSize)))
+    .toBeGreaterThan(baseFontSize);
+  await expect(page.locator('html')).toHaveAttribute('data-text-scale', '130');
+
+  // Persistence: a full reload restores the saved scale from localStorage.
+  await page.reload();
+  await expect(page.locator('html')).toHaveAttribute('data-text-scale', '130');
+  await expect
+    .poll(() => page.evaluate(() => parseFloat(getComputedStyle(document.body).fontSize)))
+    .toBeGreaterThan(baseFontSize);
+  await dock.getByRole('button', { name: 'Settings', exact: true }).click();
+  await expect(
+    page.getByRole('group', { name: 'Text size' }).getByRole('button', { name: '130%', exact: true }),
+  ).toHaveAttribute('aria-pressed', 'true');
+
+  // 145%: scaled text must still fit the 375px viewport on every tab.
+  await page
+    .getByRole('group', { name: 'Text size' })
+    .getByRole('button', { name: '145%', exact: true })
+    .click();
+  await expect(page.locator('html')).toHaveAttribute('data-text-scale', '145');
+
+  for (const [tab, title] of [
+    ['Files', 'Files'],
+    ['Modules', 'Processing Modules'],
+    ['Queue', 'Queue'],
+    ['Settings', 'Settings'],
+  ]) {
+    await dock.getByRole('button', { name: tab, exact: true }).click();
+    await expect(page.getByRole('main').getByRole('heading', { name: title, exact: true })).toBeVisible();
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - window.innerWidth,
+    );
+    expect(overflow, `no horizontal overflow on the ${tab} tab at 145% text scale`).toBeLessThanOrEqual(0);
+  }
+});
+
+// --- MAT-48: shell fills the viewport edge-to-edge ----------------------------
+
+test('shell fills the viewport edge-to-edge with the dock flush to the bottom', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.goto('/');
+
+  // The shell renders only after the auth/status fetch resolves.
+  await expect(page.getByRole('navigation', { name: 'Primary' })).toBeVisible();
+
+  const metrics = await page.evaluate(() => {
+    const dock = document.querySelector('nav[aria-label="Primary"]');
+    const shell = dock.parentElement;
+    const shellRect = shell.getBoundingClientRect();
+    const dockRect = dock.getBoundingClientRect();
+    return {
+      shellTop: shellRect.top,
+      shellBottom: shellRect.bottom,
+      dockBottom: dockRect.bottom,
+      innerWidth: window.innerWidth,
+      innerHeight: window.innerHeight,
+    };
+  });
+
+  expect(metrics.shellTop).toBe(0);
+  expect(Math.round(metrics.shellBottom)).toBe(metrics.innerHeight);
+  expect(Math.round(metrics.dockBottom)).toBe(metrics.innerHeight);
+  expect(Math.round(metrics.shellBottom) - Math.round(metrics.dockBottom)).toBe(0);
+});
