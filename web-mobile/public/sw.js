@@ -1,6 +1,6 @@
 // Minimal app-shell service worker: caches the SPA shell for offline reuse
 // and never intercepts API or WebSocket traffic.
-const CACHE_NAME = 'syncforge-mobile-shell-v1';
+const CACHE_NAME = 'syncforge-mobile-shell-v2';
 const SHELL_ASSETS = ['./', './index.html', './manifest.webmanifest', './icon.svg'];
 
 self.addEventListener('install', (event) => {
