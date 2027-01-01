@@ -165,8 +165,11 @@ code,
    shift during vertical scroll; only <main> (row 2) scrolls.
    -------------------------------------------------------------------------- */
 
-/* Fixed inset layout (not 100dvh) so iOS standalone PWAs fill the viewport
-   edge-to-edge behind the home indicator with no black gap below the dock. */
+/* Fixed inset layout fills the regular browser viewport cleanly without
+   scroll-jank from URL bars. In iOS standalone/fullscreen PWAs, WebKit bug
+   254868 miscalculates 100%, 100dvh, and 100svh short by the safe-area inset
+   when viewport-fit=cover + black-translucent are set; the display-mode query
+   below overrides those containers to 100vh so the dock reaches the bottom. */
 .shell {
   position: fixed;
   inset: 0;
@@ -176,6 +179,18 @@ code,
   grid-template-rows: auto minmax(0, 1fr) auto;
   overflow: hidden;
   background: var(--bg-root);
+}
+
+@media (display-mode: standalone), (display-mode: fullscreen) {
+  html,
+  body,
+  #root,
+  .shell,
+  .wizard,
+  .login-screen {
+    height: 100vh;
+    min-height: 100vh;
+  }
 }
 
 /* --- Pinned header -------------------------------------------------------- */
