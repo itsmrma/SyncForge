@@ -324,10 +324,10 @@ export default function App() {
           aria-label="SyncForge home"
         >
           <img className="brand-mark" src="./icon.svg" alt="" width={30} height={30} />
-          <div className="brand-text">
-            <h1>SyncForge</h1>
-            <p className="brand-subtitle">{mountLabel || 'Web workspace'}</p>
-          </div>
+          <span className="brand-text">
+            <span className="brand-title">SyncForge</span>
+            <span className="brand-subtitle">{mountLabel || 'Web workspace'}</span>
+          </span>
         </button>
         <div className="header-actions">
           <button

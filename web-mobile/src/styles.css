@@ -112,7 +112,7 @@ html[data-text-scale='145'] {
 .field-label,
 .field-hint {
   min-width: 0;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 
 .job-row-head,
@@ -228,7 +228,9 @@ code,
   flex: 1;
 }
 
-.app-header h1 {
+/* Phrasing content only inside <button>; block layout via display: block. */
+.app-header .brand-title {
+  display: block;
   font-size: 1.05rem;
   font-weight: 800;
   letter-spacing: -0.02em;
@@ -236,6 +238,7 @@ code,
 }
 
 .app-header .brand-subtitle {
+  display: block;
   font-size: 0.72rem;
   color: var(--text-secondary);
   font-family: var(--font-mono);
@@ -284,6 +287,10 @@ code,
   scroll-padding-bottom: calc(var(--dock-height) + var(--safe-bottom) + 16px);
   padding: 16px calc(16px + var(--safe-right)) 24px calc(16px + var(--safe-left));
   container-type: inline-size;
+}
+
+.view-stage {
+  min-width: 0;
 }
 
 .workspace > *,
@@ -665,11 +672,14 @@ code,
 
 .job-list {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 8px;
+  min-width: 0;
 }
 
 .job-row {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 6px;
   min-width: 0;
   padding: 12px;

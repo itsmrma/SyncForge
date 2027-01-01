@@ -43,7 +43,6 @@ const STYLES = `
   display: flex;
   align-items: center;
   justify-content: space-between;
-  flex-wrap: wrap;
   gap: 12px;
   min-width: 0;
   padding: 8px 0;
@@ -59,6 +58,7 @@ const STYLES = `
   display: block;
   font-size: 0.85rem;
   font-weight: 600;
+  color: var(--text-primary);
 }
 
 .st-text-scale-row span {
@@ -68,17 +68,16 @@ const STYLES = `
 }
 
 .st-segmented {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 6px;
   min-width: 0;
 }
 
 .st-segmented-btn {
-  flex: 1 1 auto;
-  min-width: 64px;
+  min-width: 0;
   min-height: 40px;
-  padding: 8px 12px;
+  padding: 8px 4px;
   border: 1px solid var(--hairline);
   border-radius: var(--radius-sm);
   background: var(--bg-recessed);
@@ -89,7 +88,14 @@ const STYLES = `
   transition:
     border-color 140ms ease,
     background-color 140ms ease,
-    color 140ms ease;
+    color 140ms ease,
+    transform 120ms ease;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .st-segmented-btn:active {
+    transform: scale(0.96);
+  }
 }
 
 .st-segmented-btn[aria-pressed='true'] {
@@ -109,6 +115,7 @@ const STYLES = `
 
 .st-toggle-label {
   display: grid;
+  flex: 1;
   gap: 2px;
   min-width: 0;
 }
@@ -699,10 +706,10 @@ export function SettingsTab({ health, settings, presets, authRequired, onSetting
         <h2 className="section-label">Display</h2>
         <div className="st-card">
           <div className="st-text-scale-row">
-            <span>
+            <div className="st-toggle-label">
               <strong>Text size &amp; zoom</strong>
               <span>Adjusts text size across the mobile interface.</span>
-            </span>
+            </div>
             <div className="st-segmented" role="group" aria-label="Text size">
               {TEXT_SCALE_OPTIONS.map((option) => (
                 <button

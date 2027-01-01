@@ -207,6 +207,17 @@ const COMPLETED_JOB = {
   spec: { module: 'set_default', video: `${SOURCE_ROOT}/Show.S01E01.mkv` },
 };
 
+// Worst-case content for the horizontal-overflow checks: an active running
+// job whose filename is long enough to push a naive layout past 375px at
+// 145% text scale.
+const LONG_FILENAME =
+  'Batch.Show.S01E03.1080p.BluRay.x265-RenamedByAVeryLongReleaseGroupName.mkv';
+const LONG_NAME_RUNNING_JOB = {
+  ...RUNNING_JOB,
+  currentFile: LONG_FILENAME,
+  spec: { ...RUNNING_JOB.spec, video: `${SOURCE_ROOT}/Batch.Show.S01/${LONG_FILENAME}` },
+};
+
 // --- mocked backend ----------------------------------------------------------
 
 function createBackendState(overrides = {}) {
@@ -991,6 +1002,9 @@ test('header brand button returns to the Modules home from Files, Queue, and Set
 
 test('text size 130% and 145% scale text immediately, persist across reload, and keep zero overflow at 375x812', async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 812 });
+  // Seed the running long-filename job so the 145% pass exercises the Queue
+  // tab's worst-case layout (it survives the reload below via the mock state).
+  backend.jobs = [LONG_NAME_RUNNING_JOB];
   await page.goto('/');
   const dock = page.getByRole('navigation', { name: 'Primary' });
 
@@ -1028,7 +1042,9 @@ test('text size 130% and 145% scale text immediately, persist across reload, and
     page.getByRole('group', { name: 'Text size' }).getByRole('button', { name: '130%', exact: true }),
   ).toHaveAttribute('aria-pressed', 'true');
 
-  // 145%: scaled text must still fit the 375px viewport on every tab.
+  // 145%: scaled text must still fit the 375px viewport on every tab, with
+  // the long-filename running job active. Both the document and the scrolling
+  // workspace must stay within their visible width.
   await page
     .getByRole('group', { name: 'Text size' })
     .getByRole('button', { name: '145%', exact: true })
@@ -1041,12 +1057,25 @@ test('text size 130% and 145% scale text immediately, persist across reload, and
     ['Queue', 'Queue'],
     ['Settings', 'Settings'],
   ]) {
-    await dock.getByRole('button', { name: tab, exact: true }).click();
+    // Prefix match: the running job adds a badge, making the dock button's
+    // accessible name "Queue 1" instead of "Queue".
+    await dock.getByRole('button', { name: new RegExp(`^${tab}`) }).click();
     await expect(page.getByRole('main').getByRole('heading', { name: title, exact: true })).toBeVisible();
-    const overflow = await page.evaluate(
-      () => document.documentElement.scrollWidth - window.innerWidth,
-    );
-    expect(overflow, `no horizontal overflow on the ${tab} tab at 145% text scale`).toBeLessThanOrEqual(0);
+    const overflow = await page.evaluate(() => {
+      const main = document.querySelector('main.workspace');
+      return {
+        document: document.documentElement.scrollWidth - window.innerWidth,
+        workspace: main.scrollWidth - main.clientWidth,
+      };
+    });
+    expect(
+      overflow.document,
+      `no horizontal overflow on the ${tab} tab at 145% text scale`,
+    ).toBeLessThanOrEqual(0);
+    expect(
+      overflow.workspace,
+      `no workspace overflow on the ${tab} tab at 145% text scale`,
+    ).toBeLessThanOrEqual(0);
   }
 });
 
