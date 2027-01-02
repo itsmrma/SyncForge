@@ -246,6 +246,11 @@ export default function App() {
     api.cancelJob(job.id).catch(() => {});
   }, []);
 
+  const clearHistory = useCallback(async () => {
+    await api.clearJobHistory();
+    setJobs((prev) => prev.filter((job) => isActive(job)));
+  }, []);
+
   const repeatJob = useCallback(
     (job) => {
       // Repeat re-hydrates the full stored JobSpec (module, paths, track
@@ -367,6 +372,7 @@ export default function App() {
               onCancelJob={cancelJob}
               onRepeatJob={repeatJob}
               onDeleteSource={deleteSource}
+              onClearHistory={clearHistory}
             />
           ) : null}
           {tab === 'settings' ? (

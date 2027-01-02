@@ -174,6 +174,7 @@ export const api = {
   createJob: (spec) => request('jobs', { method: 'POST', body: spec }),
   getJob: (id) => request(`jobs/${encodeURIComponent(id)}`),
   cancelJob: (id) => request(`jobs/${encodeURIComponent(id)}/cancel`, { method: 'POST' }),
+  clearJobHistory: () => request('jobs/history', { method: 'DELETE' }),
   getSettings: () => request('settings'),
   saveSettings: (settings) => request('settings', { method: 'PUT', body: settings }),
   listPresets: () => request('presets'),

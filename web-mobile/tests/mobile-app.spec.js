@@ -410,6 +410,14 @@ async function routeApi(page, state) {
       broadcast(state);
       return json(job);
     }
+    if (path === '/api/jobs/history' && method === 'DELETE') {
+      const terminal = new Set(['completed', 'failed', 'cancelled', 'interrupted']);
+      const before = state.jobs.length;
+      state.jobs = state.jobs.filter((job) => !terminal.has(job.status));
+      const removed = before - state.jobs.length;
+      broadcast(state);
+      return json({ removed });
+    }
     const cancelMatch = path.match(/^\/api\/jobs\/([^/]+)\/cancel$/);
     if (cancelMatch && method === 'POST') {
       const id = decodeURIComponent(cancelMatch[1]);
@@ -1191,4 +1199,23 @@ test('desktop layout uses a left navigation rail, centered wizard dialog, and st
     () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
   );
   expect(overflow).toBe(0);
+});
+
+test('clear history removes finished jobs without deleting source files', async ({ page }) => {
+  backend.jobs = [RUNNING_JOB, COMPLETED_JOB];
+  await page.goto('/');
+
+  const nav = page.getByRole('navigation', { name: 'Primary' });
+  await nav.getByRole('button', { name: /^Queue/ }).click();
+
+  await expect(page.getByRole('region', { name: 'Running jobs' })).toBeVisible();
+  const history = page.getByRole('region', { name: 'Job history' });
+  await expect(history).toBeVisible();
+
+  await history.getByRole('button', { name: 'Clear history' }).click();
+
+  await expect(history).toHaveCount(0);
+  await expect(page.getByRole('region', { name: 'Running jobs' })).toBeVisible();
+  expect(backend.apiCalls).toContain('DELETE /api/jobs/history');
+  expect(backend.deleteSourceCalls).toHaveLength(0);
 });

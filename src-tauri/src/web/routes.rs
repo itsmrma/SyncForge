@@ -112,6 +112,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/opensubtitles/search", post(os_search))
         .route("/opensubtitles/download", post(os_download))
         .route("/jobs", get(list_jobs).post(create_job))
+        .route("/jobs/history", delete(clear_job_history))
         .route("/jobs/{id}", get(get_job))
         .route("/jobs/{id}/cancel", post(cancel_job))
         .route("/events", get(events_ws))
@@ -858,6 +859,13 @@ async fn cancel_job(State(state): State<AppState>, AxumPath(id): AxumPath<String
     }
 }
 
+async fn clear_job_history(State(state): State<AppState>) -> Response {
+    match state.queue.clear_history() {
+        Ok(removed) => Json(json!({ "removed": removed })).into_response(),
+        Err(e) => internal_error(format!("failed to clear job history: {}", e)),
+    }
+}
+
 /// WebSocket event stream: the initial `queue_snapshot` followed by live
 /// [`WebEvent`] JSON frames.
 async fn events_ws(State(state): State<AppState>, ws: WebSocketUpgrade) -> Response {
@@ -1412,6 +1420,47 @@ mod tests {
         assert_eq!(response.status(), StatusCode::OK);
         let job = body_json(response).await;
         assert_eq!(job["status"], "cancelled");
+    }
+
+    #[tokio::test]
+    async fn clear_job_history_removes_only_terminal_jobs() {
+        let f = fixture(None, "/");
+        let video = f.source.join("a.mkv");
+        fs::write(&video, b"x").unwrap();
+
+        let create_resp = call(
+            &f,
+            post_json(
+                "/api/jobs",
+                &json!({"module": "stream_manager", "video": video.to_string_lossy()}),
+            ),
+        )
+        .await;
+        let cancelled_id = body_json(create_resp).await["id"].as_str().unwrap().to_string();
+        let _ = call(
+            &f,
+            Request::post(format!("/api/jobs/{}/cancel", cancelled_id))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await;
+
+        let clear_resp = call(
+            &f,
+            Request::delete("/api/jobs/history")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await;
+        assert_eq!(clear_resp.status(), StatusCode::OK);
+        let cleared = body_json(clear_resp).await;
+        assert_eq!(cleared["removed"], 1);
+
+        let list_resp = call(&f, get_request("/api/jobs")).await;
+        let jobs = body_json(list_resp).await;
+        assert_eq!(jobs.as_array().unwrap().len(), 0);
+        // Source media file must remain untouched.
+        assert!(video.exists());
     }
 
     // --- settings ---------------------------------------------------------------------------

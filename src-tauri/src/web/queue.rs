@@ -676,6 +676,30 @@ impl JobQueue {
         Ok(job)
     }
 
+    /// Removes all finished (terminal) jobs from the queue history without
+    /// deleting any source or output files. Active (`queued` / `running`) jobs
+    /// are always preserved.
+    pub fn clear_history(&self) -> Result<usize, String> {
+        let (removed, snapshot) = {
+            let mut jobs = self.state.lock().unwrap_or_else(|e| e.into_inner());
+            let before = jobs.len();
+            jobs.retain(|j| !is_terminal(j.status));
+            let removed = before.saturating_sub(jobs.len());
+            let snapshot = jobs.clone();
+            drop(jobs);
+            if removed > 0 {
+                persist_jobs(&self.config_dir, &snapshot)?;
+            }
+            (removed, snapshot)
+        };
+        if removed > 0 {
+            let _ = self
+                .events_tx
+                .send(WebEvent::QueueSnapshot { jobs: snapshot });
+        }
+        Ok(removed)
+    }
+
     /// Appends one terminal line to a job's bounded log history and
     /// broadcasts it.
     pub fn append_log(&self, job_id: &str, line: &str) {
