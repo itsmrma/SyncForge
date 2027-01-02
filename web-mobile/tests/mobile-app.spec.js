@@ -410,6 +410,14 @@ async function routeApi(page, state) {
       broadcast(state);
       return json(job);
     }
+    if (path === '/api/jobs/history' && method === 'DELETE') {
+      const terminal = new Set(['completed', 'failed', 'cancelled', 'interrupted']);
+      const before = state.jobs.length;
+      state.jobs = state.jobs.filter((job) => !terminal.has(job.status));
+      const removed = before - state.jobs.length;
+      broadcast(state);
+      return json({ removed });
+    }
     const cancelMatch = path.match(/^\/api\/jobs\/([^/]+)\/cancel$/);
     if (cancelMatch && method === 'POST') {
       const id = decodeURIComponent(cancelMatch[1]);
@@ -567,8 +575,13 @@ test('guided workflow runs a multi-group batch through presets, groups, Opus, de
     .poll(() => backend.previewCalls.some((call) => call.collisionPolicy === 'overwrite'))
     .toBe(true);
 
-  // Enqueue -> lands on the Queue tab.
+  // Enqueue -> confirm modal -> lands on the Queue tab.
   await wizard.getByRole('button', { name: 'Queue job' }).click();
+  const confirmDialog = wizard.getByRole('dialog', { name: 'Confirm & queue job' });
+  await expect(confirmDialog).toBeVisible();
+  await expect(confirmDialog).toContainText('/library/Movies/Batch Show (2026)');
+  await expect(confirmDialog).toContainText('will be created');
+  await confirmDialog.getByRole('button', { name: 'Confirm & queue' }).click();
   await expect(page.getByRole('heading', { name: 'Queue', exact: true })).toBeVisible();
   await expect(page.getByRole('main').getByText('Remove & Filter Tracks')).toBeVisible();
   await expect(page.getByRole('main').getByText('queued', { exact: true })).toBeVisible();
@@ -722,6 +735,10 @@ test('set_default edits track flags in Step 2 and reviews in-place without a des
   await expect(wizard.getByRole('region', { name: 'Destination category' })).toHaveCount(0);
 
   await wizard.getByRole('button', { name: 'Queue job' }).click();
+  const confirmDialog = wizard.getByRole('dialog', { name: 'Confirm & queue job' });
+  await expect(confirmDialog).toBeVisible();
+  await expect(confirmDialog).toContainText('In-place edit');
+  await confirmDialog.getByRole('button', { name: 'Confirm & queue' }).click();
   const spec = backend.jobSpecs[0];
   expect(spec.module).toBe('set_default');
   expect(spec.video).toBe(`${SOURCE_ROOT}/Show.S01E01.mkv`);
@@ -803,6 +820,9 @@ test('injection enqueues both inputs with shared settings defaults and toggled i
   await wizard.getByRole('button', { name: 'Continue' }).click();
   await wizard.getByRole('button', { name: 'Movies', exact: true }).click();
   await wizard.getByRole('button', { name: 'Queue job' }).click();
+  const confirmDialog = wizard.getByRole('dialog', { name: 'Confirm & queue job' });
+  await expect(confirmDialog).toBeVisible();
+  await confirmDialog.getByRole('button', { name: 'Confirm & queue' }).click();
 
   const spec = backend.jobSpecs[0];
   expect(spec.module).toBe('injection');
@@ -1106,4 +1126,96 @@ test('shell fills the viewport edge-to-edge with the dock flush to the bottom', 
   expect(Math.round(metrics.shellBottom)).toBe(metrics.innerHeight);
   expect(Math.round(metrics.dockBottom)).toBe(metrics.innerHeight);
   expect(Math.round(metrics.shellBottom) - Math.round(metrics.dockBottom)).toBe(0);
+});
+
+test('new category is staged without calling mkdir until confirmed in the final dialog', async ({
+  page,
+}) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Launch Remove & Filter Tracks' }).click();
+
+  const wizard = page.getByRole('region', { name: 'Workflow wizard' });
+  await wizard.getByRole('button', { name: /Show\.S01E01\.mkv/ }).click();
+  await wizard.getByRole('button', { name: 'Continue' }).click();
+  await wizard.getByRole('button', { name: 'Continue' }).click();
+
+  const catInput = wizard.getByRole('textbox', { name: 'New category name' });
+  await catInput.fill('Anime');
+  await wizard.getByRole('button', { name: 'New category' }).click();
+
+  // Category is staged with "(new)" and "will be created", never created on disk yet.
+  await expect(wizard.getByRole('button', { name: 'Anime (new)' })).toBeVisible();
+  await expect(wizard.getByText('will be created').first()).toBeVisible();
+  expect(backend.apiCalls).not.toContain('POST /api/fs/mkdir');
+
+  // Open confirmation dialog, cancel first -> nothing is enqueued.
+  await wizard.getByRole('button', { name: 'Queue job' }).click();
+  const confirmDialog = wizard.getByRole('dialog', { name: 'Confirm & queue job' });
+  await expect(confirmDialog).toBeVisible();
+  await expect(confirmDialog).toContainText('/library/Anime');
+  await expect(confirmDialog).toContainText('Folders that will be created');
+  await confirmDialog.getByRole('button', { name: 'Cancel' }).click();
+  await expect(confirmDialog).toHaveCount(0);
+  expect(backend.jobSpecs).toHaveLength(0);
+
+  // Confirm -> job is enqueued with the staged destCategory, still no mkdir call.
+  await wizard.getByRole('button', { name: 'Queue job' }).click();
+  await confirmDialog.getByRole('button', { name: 'Confirm & queue' }).click();
+  await expect.poll(() => backend.jobSpecs.length).toBe(1);
+  expect(backend.jobSpecs[0].destCategory).toBe('/library/Anime');
+  expect(backend.apiCalls).not.toContain('POST /api/fs/mkdir');
+});
+
+test('desktop layout uses a left navigation rail, centered wizard dialog, and stable brand button', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/');
+
+  const nav = page.getByRole('navigation', { name: 'Primary' });
+  const main = page.getByRole('main');
+  await expect(nav).toBeVisible();
+  await expect(main).toBeVisible();
+
+  const navBox = await nav.boundingBox();
+  const mainBox = await main.boundingBox();
+  expect(navBox.width).toBeLessThanOrEqual(260);
+  expect(mainBox.x).toBeGreaterThanOrEqual(navBox.x + navBox.width - 2);
+
+  // Brand button hugs its content instead of spanning the whole header.
+  const brandBtn = page.getByRole('button', { name: 'SyncForge home' });
+  const brandBox = await brandBtn.boundingBox();
+  expect(brandBox.width).toBeLessThan(260);
+
+  // Open wizard -> centered modal card narrower than the viewport.
+  await page.getByRole('button', { name: 'Launch Remove & Filter Tracks' }).click();
+  const wizardPanel = page.locator('.wizard-panel');
+  await expect(wizardPanel).toBeVisible();
+  const panelBox = await wizardPanel.boundingBox();
+  expect(panelBox.width).toBeLessThan(1200);
+  expect(panelBox.x).toBeGreaterThan(100);
+
+  const overflow = await page.evaluate(
+    () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+  );
+  expect(overflow).toBe(0);
+});
+
+test('clear history removes finished jobs without deleting source files', async ({ page }) => {
+  backend.jobs = [RUNNING_JOB, COMPLETED_JOB];
+  await page.goto('/');
+
+  const nav = page.getByRole('navigation', { name: 'Primary' });
+  await nav.getByRole('button', { name: /^Queue/ }).click();
+
+  await expect(page.getByRole('region', { name: 'Running jobs' })).toBeVisible();
+  const history = page.getByRole('region', { name: 'Job history' });
+  await expect(history).toBeVisible();
+
+  await history.getByRole('button', { name: 'Clear history' }).click();
+
+  await expect(history).toHaveCount(0);
+  await expect(page.getByRole('region', { name: 'Running jobs' })).toBeVisible();
+  expect(backend.apiCalls).toContain('DELETE /api/jobs/history');
+  expect(backend.deleteSourceCalls).toHaveLength(0);
 });

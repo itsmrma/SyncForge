@@ -16,6 +16,25 @@ const STYLES = `
   margin-top: 20px;
 }
 
+.qt-section-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.qt-section-head .section-label {
+  margin: 0;
+}
+
+.qt-section-head .btn {
+  min-height: 32px;
+  padding: 4px 12px;
+  font-size: 0.78rem;
+}
+
 .qt-empty {
   margin-top: 8px;
 }
@@ -297,11 +316,13 @@ function HistoryRow({ job, onRepeatJob, onRequestDeleteSource, canDeleteSource }
   );
 }
 
-export function QueueTab({ jobs, onCancelJob, onRepeatJob, onDeleteSource }) {
+export function QueueTab({ jobs, onCancelJob, onRepeatJob, onDeleteSource, onClearHistory }) {
   const dialog = useModalDialog();
   const [pendingDelete, setPendingDelete] = useState(null);
   const [deleteError, setDeleteError] = useState(null);
   const [deleting, setDeleting] = useState(false);
+  const [clearing, setClearing] = useState(false);
+  const [clearError, setClearError] = useState(null);
 
   const { active, queued, history } = useMemo(() => {
     const list = Array.isArray(jobs) ? jobs : [];
@@ -342,6 +363,19 @@ export function QueueTab({ jobs, onCancelJob, onRepeatJob, onDeleteSource }) {
       setDeleting(false);
     }
   }, [pendingDelete, deleting, dialog, onDeleteSource]);
+
+  const handleClearHistory = useCallback(async () => {
+    if (!onClearHistory || clearing) return;
+    setClearing(true);
+    setClearError(null);
+    try {
+      await onClearHistory();
+    } catch (err) {
+      setClearError(err?.message ?? 'Could not clear history.');
+    } finally {
+      setClearing(false);
+    }
+  }, [onClearHistory, clearing]);
 
   const hasJobs = active.length + queued.length + history.length > 0;
 
@@ -389,7 +423,26 @@ export function QueueTab({ jobs, onCancelJob, onRepeatJob, onDeleteSource }) {
 
           {history.length > 0 ? (
             <section className="qt-section" aria-label="Job history">
-              <h2 className="section-label">History</h2>
+              <div className="qt-section-head">
+                <h2 className="section-label">History</h2>
+                {onClearHistory ? (
+                  <button
+                    type="button"
+                    className="btn"
+                    onClick={handleClearHistory}
+                    disabled={clearing}
+                    title="Remove finished jobs from history without deleting any source files"
+                  >
+                    <Icon name="delete" size={14} />
+                    {clearing ? 'Clearing…' : 'Clear history'}
+                  </button>
+                ) : null}
+              </div>
+              {clearError ? (
+                <p className="qt-delete-note" role="alert">
+                  {clearError}
+                </p>
+              ) : null}
               <ul className="job-list">
                 {history.map((job) => (
                   <HistoryRow

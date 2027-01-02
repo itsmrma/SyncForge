@@ -24,8 +24,100 @@ const MEDIA_KINDS = [
 const STYLES = `
 .wd-stack {
   display: grid;
-  gap: 12px;
+  gap: 14px;
   min-width: 0;
+}
+
+.wd-dest-layout {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+
+.wd-dest-controls,
+.wd-dest-preview-col {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+  align-content: start;
+}
+
+.wd-section-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.wd-section-head .section-label {
+  margin: 0;
+}
+
+.wd-dest-layout section > .section-label {
+  margin: 0 0 8px;
+}
+
+.wd-subfolders-box {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  padding: 10px 12px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-md);
+}
+
+.wd-subfolders-details {
+  min-width: 0;
+}
+
+.wd-subfolders-details > summary {
+  cursor: pointer;
+  font-family: var(--font-mono);
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: var(--indigo-light);
+  padding: 4px 0;
+  user-select: none;
+}
+
+.wd-subfolders-details > summary:focus-visible {
+  outline: 2px solid var(--indigo-light);
+  outline-offset: 2px;
+  border-radius: var(--radius-sm);
+}
+
+.wd-subfolders-scroll {
+  max-height: 220px;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+  padding-right: 4px;
+}
+
+.wd-subfolder-filter {
+  display: grid;
+  gap: 6px;
+}
+
+@media (min-width: 900px) {
+  .wd-dest-layout {
+    grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr);
+    gap: 20px;
+    align-items: start;
+  }
+
+  .wd-dest-preview-col {
+    position: sticky;
+    top: 0;
+  }
+
+  .wd-preview-files {
+    max-height: 360px;
+    overflow-y: auto;
+    scrollbar-gutter: stable;
+    padding-right: 4px;
+  }
 }
 
 .wd-pathbar {
@@ -617,23 +709,38 @@ function DestinationPicker({
   const destRoot =
     roots.find((root) => root.kind === 'dest' || root.id === 'dest')?.path ?? '/media/dest';
 
-  const [listNonce, setListNonce] = useState(0);
   const [newFolderName, setNewFolderName] = useState('');
-  const [creatingFolder, setCreatingFolder] = useState(false);
   const [createError, setCreateError] = useState(null);
   const [newCategoryName, setNewCategoryName] = useState('');
-  const [creatingCategory, setCreatingCategory] = useState(false);
   const [categoryError, setCategoryError] = useState(null);
+  const [folderFilter, setFolderFilter] = useState('');
 
   const { entries: destEntries, loading: categoriesLoading, error: categoriesError } =
-    useDirListing(destRoot, listNonce);
-  const categories = destEntries.filter((entry) => entry.is_dir);
+    useDirListing(destRoot, 0);
+  const existingCategories = destEntries.filter((entry) => entry.is_dir);
+
+  const plannedCategories = useMemo(
+    () => (Array.isArray(state.plannedCategories) ? state.plannedCategories : []),
+    [state.plannedCategories],
+  );
+
+  // Merge existing on-disk categories with staged (not-yet-created) categories
+  // so users can complete the entire wizard before anything touches disk.
+  const categories = useMemo(() => {
+    const existingPaths = new Set(existingCategories.map((entry) => entry.path));
+    const plannedEntries = plannedCategories
+      .filter((entry) => entry?.path && !existingPaths.has(entry.path))
+      .map((entry) => ({ name: entry.name, path: entry.path, is_dir: true, planned: true }));
+    return [...existingCategories, ...plannedEntries];
+  }, [existingCategories, plannedCategories]);
+
+  const selectedIsPlanned = plannedCategories.some((entry) => entry.path === selectedCategory);
 
   const {
     entries: subEntries,
     loading: subsLoading,
     error: subsError,
-  } = useDirListing(selectedCategory || null, listNonce);
+  } = useDirListing(selectedCategory && !selectedIsPlanned ? selectedCategory : null, 0);
   const subFolders = subEntries.filter((entry) => entry.is_dir);
 
   // The folder that should match inside the selected category: for series the
@@ -651,38 +758,84 @@ function DestinationPicker({
     return baseNameOf(folder);
   }, [preview, selectedCategory]);
 
-  const createCategory = useCallback(async () => {
-    const name = newCategoryName.trim();
-    if (!name || creatingCategory) return;
-    setCreatingCategory(true);
-    setCategoryError(null);
-    try {
-      const result = await api.mkdir(destRoot, name);
-      setNewCategoryName('');
-      setListNonce((nonce) => nonce + 1);
-      if (result?.path) patch({ destCategory: result.path });
-    } catch (err) {
-      setCategoryError(err?.message ?? 'Could not create the category folder.');
-    } finally {
-      setCreatingCategory(false);
-    }
-  }, [newCategoryName, destRoot, creatingCategory, patch]);
+  const matchingFolder = useMemo(
+    () =>
+      previewFolderName
+        ? subFolders.find((entry) => entry.name === previewFolderName) ?? null
+        : null,
+    [subFolders, previewFolderName],
+  );
 
-  const createFolder = useCallback(async () => {
-    const name = newFolderName.trim();
-    if (!name || !selectedCategory || creatingFolder) return;
-    setCreatingFolder(true);
-    setCreateError(null);
-    try {
-      await api.mkdir(selectedCategory, name);
-      setNewFolderName('');
-      setListNonce((nonce) => nonce + 1);
-    } catch (err) {
-      setCreateError(err?.message ?? 'Could not create the folder.');
-    } finally {
-      setCreatingFolder(false);
+  const otherFolders = useMemo(() => {
+    const query = folderFilter.trim().toLowerCase();
+    return subFolders.filter((entry) => {
+      if (matchingFolder && entry.path === matchingFolder.path) return false;
+      if (!query) return true;
+      return entry.name.toLowerCase().includes(query);
+    });
+  }, [subFolders, matchingFolder, folderFilter]);
+
+  const validateFolderName = (raw) => {
+    const name = raw.trim();
+    if (!name) return 'Enter a folder name.';
+    if (name === '.' || name === '..' || name.includes('/') || name.includes('\\')) {
+      return 'Folder name cannot contain slashes or "..".';
     }
-  }, [newFolderName, selectedCategory, creatingFolder]);
+    return null;
+  };
+
+  // Deferred category creation: stage the category in wizard state instead of
+  // calling `api.mkdir` eagerly. The backend creates it only when the confirmed
+  // job actually runs.
+  const stageCategory = useCallback(() => {
+    const name = newCategoryName.trim();
+    const validationError = validateFolderName(name);
+    if (validationError) {
+      setCategoryError(validationError);
+      return;
+    }
+    setCategoryError(null);
+    const normalizedRoot = String(destRoot).replace(/\/+$/, '');
+    const targetPath = `${normalizedRoot}/${name}`;
+    const alreadyExists = existingCategories.some(
+      (entry) => entry.path === targetPath || entry.name.toLowerCase() === name.toLowerCase(),
+    );
+    if (alreadyExists) {
+      const match = existingCategories.find(
+        (entry) => entry.path === targetPath || entry.name.toLowerCase() === name.toLowerCase(),
+      );
+      patch({ destCategory: match ? match.path : targetPath });
+      setNewCategoryName('');
+      return;
+    }
+    setState((prev) => {
+      const prevPlanned = Array.isArray(prev.plannedCategories) ? prev.plannedCategories : [];
+      const nextPlanned = prevPlanned.some((entry) => entry.path === targetPath)
+        ? prevPlanned
+        : [...prevPlanned, { name, path: targetPath }];
+      return {
+        ...prev,
+        plannedCategories: nextPlanned,
+        destCategory: targetPath,
+      };
+    });
+    setNewCategoryName('');
+  }, [newCategoryName, destRoot, existingCategories, patch, setState]);
+
+  // Deferred subfolder creation: stage the folder name as the output title so
+  // the live preview and final confirmation modal reflect the exact path before
+  // any directory is created on disk.
+  const stageFolder = useCallback(() => {
+    const name = newFolderName.trim();
+    const validationError = validateFolderName(name);
+    if (validationError) {
+      setCreateError(validationError);
+      return;
+    }
+    setCreateError(null);
+    setNaming({ title: name, enabled: true, saveDirectly: false });
+    setNewFolderName('');
+  }, [newFolderName, setNaming]);
 
   if (roots.length === 0) {
     return (
@@ -696,99 +849,46 @@ function DestinationPicker({
     );
   }
 
+  const showFolderFilter = subFolders.length > 6;
+  const collapseOtherFolders = otherFolders.length > 8 && folderFilter.trim() === '';
+
   return (
-    <div className="wd-stack">
+    <div className="wd-dest-layout">
       <style>{STYLES}</style>
 
-      <section aria-label="Destination category">
-        <h2 className="section-label">Destination category</h2>
-        <div className="wd-pathbar">
-          <span className="path">{destRoot}</span>
-        </div>
-
-        {categoriesError ? (
-          <p className="field-error">{categoriesError}</p>
-        ) : categoriesLoading ? (
-          <p className="field-hint">Loading categories…</p>
-        ) : categories.length === 0 ? (
-          <p className="field-hint">
-            No category folders found in the destination library. Create one below.
-          </p>
-        ) : (
-          <div className="wd-categories" role="group" aria-label="Destination categories">
-            {categories.map((entry) => (
-              <button
-                key={entry.path}
-                type="button"
-                className={`wd-cat-chip${entry.path === selectedCategory ? ' active' : ''}`}
-                aria-pressed={entry.path === selectedCategory}
-                onClick={() => patch({ destCategory: entry.path })}
-              >
-                {entry.name}
-              </button>
-            ))}
-          </div>
-        )}
-
-        <div className="wd-newfolder">
-          <input
-            className="input mono"
-            type="text"
-            value={newCategoryName}
-            onChange={(event) => setNewCategoryName(event.target.value)}
-            placeholder="New category (e.g. Movies)"
-            aria-label="New category name"
-            disabled={creatingCategory}
-          />
-          <button
-            type="button"
-            className="btn"
-            disabled={creatingCategory || newCategoryName.trim() === ''}
-            onClick={createCategory}
-          >
-            <Icon name="add" size={16} />
-            New category
-          </button>
-        </div>
-        {categoryError ? <p className="field-error">{categoryError}</p> : null}
-      </section>
-
-      {selectedCategory ? (
-        <section aria-label="Existing folders">
-          <h2 className="section-label">Folders in {baseNameOf(selectedCategory)}</h2>
+      <div className="wd-dest-controls">
+        <section aria-label="Destination category">
+          <h2 className="section-label">Destination category</h2>
           <div className="wd-pathbar">
-            <span className="path">{selectedCategory}</span>
+            <span className="path">{destRoot}</span>
           </div>
 
-          {subsError ? (
-            <p className="field-error">{subsError}</p>
-          ) : subsLoading ? (
-            <p className="field-hint">Loading folders…</p>
-          ) : subFolders.length === 0 ? (
-            <p className="field-hint">No folders inside this category yet.</p>
+          {categoriesError ? (
+            <p className="field-error">{categoriesError}</p>
+          ) : categoriesLoading ? (
+            <p className="field-hint">Loading categories…</p>
+          ) : categories.length === 0 ? (
+            <p className="field-hint">
+              No category folders found in the destination library. Stage one below — it will only
+              be created after you confirm.
+            </p>
           ) : (
-            <div className="wd-subfolders">
-              {subFolders.map((entry) => {
-                const matches = previewFolderName !== '' && entry.name === previewFolderName;
-                return (
-                  <div
-                    key={entry.path}
-                    className={`wd-subfolder${matches ? ' match' : ''}`}
-                  >
-                    <span className="wd-subfolder-icon">
-                      <Icon name="folder" size={18} />
-                    </span>
-                    <span className="wd-subfolder-text">{entry.name}</span>
-                    {matches ? (
-                      <span
-                        className={`chip ${preview?.folderExists ? 'chip-completed' : 'chip-queued'}`}
-                      >
-                        {preview?.folderExists ? 'exists' : 'matches preview'}
-                      </span>
-                    ) : null}
-                  </div>
-                );
-              })}
+            <div className="wd-categories" role="group" aria-label="Destination categories">
+              {categories.map((entry) => (
+                <button
+                  key={entry.path}
+                  type="button"
+                  className={`wd-cat-chip${entry.path === selectedCategory ? ' active' : ''}`}
+                  aria-pressed={entry.path === selectedCategory}
+                  onClick={() => {
+                    patch({ destCategory: entry.path });
+                    setFolderFilter('');
+                  }}
+                >
+                  {entry.name}
+                  {entry.planned ? ' (new)' : ''}
+                </button>
+              ))}
             </div>
           )}
 
@@ -796,218 +896,374 @@ function DestinationPicker({
             <input
               className="input mono"
               type="text"
-              value={newFolderName}
-              onChange={(event) => setNewFolderName(event.target.value)}
-              placeholder={previewFolderName || 'New folder name'}
-              aria-label="New folder name"
-              disabled={creatingFolder}
+              value={newCategoryName}
+              onChange={(event) => {
+                setNewCategoryName(event.target.value);
+                if (categoryError) setCategoryError(null);
+              }}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter') {
+                  event.preventDefault();
+                  stageCategory();
+                }
+              }}
+              placeholder="New category (e.g. Movies)"
+              aria-label="New category name"
             />
             <button
               type="button"
               className="btn"
-              disabled={creatingFolder || newFolderName.trim() === ''}
-              onClick={createFolder}
+              disabled={newCategoryName.trim() === ''}
+              onClick={stageCategory}
             >
               <Icon name="add" size={16} />
-              New folder
+              New category
             </button>
           </div>
-          {createError ? <p className="field-error">{createError}</p> : null}
+          {categoryError ? (
+            <p className="field-error">{categoryError}</p>
+          ) : (
+            <p className="field-hint">
+              New categories are not created immediately — they are created only after you confirm
+              at the end.
+            </p>
+          )}
         </section>
-      ) : (
-        <p className="field-hint">Select a category to see its folders and naming preview.</p>
-      )}
 
-      <section className="wd-section" aria-label="Auto-naming">
-        <h2 className="section-label">Auto-naming</h2>
-        <label className="wd-check-row">
-          <input
-            type="checkbox"
-            checked={naming.enabled !== false}
-            onChange={(event) => setNaming({ enabled: event.target.checked })}
-          />
-          Radarr/Sonarr auto-naming
-        </label>
-
-        {naming.enabled !== false ? (
-          <>
-            <div className="wd-segmented" role="group" aria-label="Media type">
-              {MEDIA_KINDS.map((kind) => (
-                <button
-                  key={kind.value}
-                  type="button"
-                  className="wd-tab"
-                  aria-pressed={(naming.mediaKind ?? 'movie') === kind.value}
-                  onClick={() => setNaming({ mediaKind: kind.value })}
-                >
-                  {kind.label}
-                </button>
-              ))}
+        {selectedCategory ? (
+          <section aria-label="Existing folders">
+            <div className="wd-section-head">
+              <h2 className="section-label">Folders in {baseNameOf(selectedCategory)}</h2>
+              {selectedIsPlanned ? (
+                <span className="chip chip-queued">will be created</span>
+              ) : !subsLoading && !subsError ? (
+                <span className="chip">
+                  {subFolders.length} folder{subFolders.length === 1 ? '' : 's'}
+                </span>
+              ) : null}
+            </div>
+            <div className="wd-pathbar">
+              <span className="path">{selectedCategory}</span>
             </div>
 
-            <div className="wd-naming-grid">
-              <div className="field">
-                <label className="field-label" htmlFor="wd-title">
-                  Title
-                </label>
-                <input
-                  id="wd-title"
-                  className="input mono"
-                  type="text"
-                  value={naming.title ?? ''}
-                  onChange={(event) => setNaming({ title: event.target.value })}
-                  placeholder="Detected title"
-                />
-              </div>
-              <div className="field">
-                <label className="field-label" htmlFor="wd-year">
-                  Year
-                </label>
-                <input
-                  id="wd-year"
-                  className="input mono"
-                  type="text"
-                  inputMode="numeric"
-                  value={naming.year ?? ''}
-                  onChange={(event) => setNaming({ year: event.target.value })}
-                  placeholder="Detected year"
-                />
-              </div>
-              <div className="field">
-                <label className="field-label" htmlFor="wd-season">
-                  Season
-                </label>
-                <input
-                  id="wd-season"
-                  className="input mono"
-                  type="number"
-                  min={1}
-                  max={99}
-                  value={naming.season ?? 1}
-                  onChange={(event) =>
-                    setNaming({ season: Number(event.target.value) || 1 })
-                  }
-                />
-              </div>
-            </div>
-
-            <label className="wd-check-row">
-              <input
-                type="checkbox"
-                checked={Boolean(naming.keepQualityTags)}
-                onChange={(event) => setNaming({ keepQualityTags: event.target.checked })}
-              />
-              Keep quality tags in output names
-            </label>
-            <label className="wd-check-row">
-              <input
-                type="checkbox"
-                checked={Boolean(naming.saveDirectly)}
-                onChange={(event) => setNaming({ saveDirectly: event.target.checked })}
-              />
-              Save directly into the category folder
-            </label>
-          </>
-        ) : (
-          <p className="field-hint">
-            Auto-naming disabled: original file names are preserved inside the
-            destination folder.
-          </p>
-        )}
-      </section>
-
-      <section aria-label="Destination preview">
-        <h2 className="section-label">Destination preview</h2>
-
-        {previewLoading ? (
-          <div className="placeholder wd-state">
-            <span className="placeholder-icon">
-              <Icon name="sync" size={24} className="wd-spin" />
-            </span>
-            <strong>Computing preview…</strong>
-          </div>
-        ) : previewError ? (
-          <div className="placeholder wd-state">
-            <span className="placeholder-icon">
-              <Icon name="flag" size={24} />
-            </span>
-            <strong>Preview unavailable</strong>
-            <span>{previewError}</span>
-          </div>
-        ) : !preview ? (
-          <p className="field-hint">
-            Preview appears once a destination category is selected.
-          </p>
-        ) : (
-          <div className="wd-preview">
-            <div className="wd-preview-folder">
-              <span className="path">{preview.folderPath}</span>
-              <span
-                className={`chip ${preview.folderExists ? 'chip-completed' : 'chip-queued'}`}
-              >
-                {preview.folderExists ? 'exists' : 'will be created'}
-              </span>
-            </div>
-            {(preview.files ?? []).length === 0 ? (
-              <p className="field-hint">No files to rename.</p>
+            {selectedIsPlanned ? (
+              <p className="field-hint">
+                This category does not exist yet. It will be created when the confirmed job runs.
+              </p>
+            ) : subsError ? (
+              <p className="field-error">{subsError}</p>
+            ) : subsLoading ? (
+              <p className="field-hint">Loading folders…</p>
+            ) : subFolders.length === 0 ? (
+              <p className="field-hint">No folders inside this category yet.</p>
             ) : (
-              <div className="wd-preview-files">
-                {(preview.files ?? []).map((file) => (
-                  <div
-                    key={file.origPath}
-                    className={`wd-preview-file${file.collision ? ' collision' : ''}`}
-                  >
-                    <div className="wd-preview-row">
-                      <span className="wd-preview-orig">{file.origName}</span>
-                      <span className="wd-preview-arrow" aria-hidden="true">
-                        -&gt;
-                      </span>
-                      <span className="wd-preview-out">{file.outName}</span>
-                    </div>
-                    {file.collision ? (
-                      <span className="chip chip-queued">collision</span>
-                    ) : null}
+              <div className="wd-subfolders-box">
+                {matchingFolder ? (
+                  <div className="wd-subfolder match">
+                    <span className="wd-subfolder-icon">
+                      <Icon name="folder" size={18} />
+                    </span>
+                    <span className="wd-subfolder-text">{matchingFolder.name}</span>
+                    <span
+                      className={`chip ${preview?.folderExists ? 'chip-completed' : 'chip-queued'}`}
+                    >
+                      {preview?.folderExists ? 'exists' : 'matches preview'}
+                    </span>
                   </div>
-                ))}
+                ) : null}
+
+                {showFolderFilter ? (
+                  <div className="wd-subfolder-filter">
+                    <input
+                      className="input mono"
+                      type="text"
+                      value={folderFilter}
+                      onChange={(event) => setFolderFilter(event.target.value)}
+                      placeholder="Filter existing folders…"
+                      aria-label="Filter existing folders"
+                    />
+                  </div>
+                ) : null}
+
+                {otherFolders.length > 0 ? (
+                  collapseOtherFolders ? (
+                    <details className="wd-subfolders-details">
+                      <summary>
+                        Show {matchingFolder ? 'other ' : ''}
+                        {otherFolders.length} existing folder
+                        {otherFolders.length === 1 ? '' : 's'}
+                      </summary>
+                      <div className="wd-subfolders wd-subfolders-scroll">
+                        {otherFolders.map((entry) => (
+                          <div key={entry.path} className="wd-subfolder">
+                            <span className="wd-subfolder-icon">
+                              <Icon name="folder" size={18} />
+                            </span>
+                            <span className="wd-subfolder-text">{entry.name}</span>
+                          </div>
+                        ))}
+                      </div>
+                    </details>
+                  ) : (
+                    <div
+                      className={`wd-subfolders${otherFolders.length > 5 ? ' wd-subfolders-scroll' : ''}`}
+                    >
+                      {otherFolders.map((entry) => (
+                        <div key={entry.path} className="wd-subfolder">
+                          <span className="wd-subfolder-icon">
+                            <Icon name="folder" size={18} />
+                          </span>
+                          <span className="wd-subfolder-text">{entry.name}</span>
+                        </div>
+                      ))}
+                    </div>
+                  )
+                ) : folderFilter.trim() !== '' ? (
+                  <p className="field-hint">No folders match &ldquo;{folderFilter.trim()}&rdquo;.</p>
+                ) : null}
               </div>
             )}
-          </div>
-        )}
-      </section>
 
-      {Array.isArray(preview?.collisions) && preview.collisions.length > 0 ? (
-        <div className="wd-collisions" role="alert">
-          <div className="wd-collisions-head">
-            <Icon name="flag" size={18} />
-            <span>
-              {preview.collisions.length} existing target
-              {preview.collisions.length === 1 ? '' : 's'} found
-            </span>
-          </div>
-          <div className="wd-collision-list">
-            {preview.collisions.map((path) => (
-              <span key={path} className="path">
-                {path}
-              </span>
-            ))}
-          </div>
-          <fieldset className="wd-policy">
-            <legend>Collision policy</legend>
-            {COLLISION_POLICIES.map((policy) => (
-              <label key={policy.value} className="wd-check-row">
+            <div className="wd-newfolder">
+              <input
+                className="input mono"
+                type="text"
+                value={newFolderName}
+                onChange={(event) => {
+                  setNewFolderName(event.target.value);
+                  if (createError) setCreateError(null);
+                }}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter') {
+                    event.preventDefault();
+                    stageFolder();
+                  }
+                }}
+                placeholder={previewFolderName || 'Custom output folder name'}
+                aria-label="New folder name"
+              />
+              <button
+                type="button"
+                className="btn"
+                disabled={newFolderName.trim() === ''}
+                onClick={stageFolder}
+              >
+                <Icon name="add" size={16} />
+                Set folder
+              </button>
+            </div>
+            {createError ? <p className="field-error">{createError}</p> : null}
+          </section>
+        ) : (
+          <p className="field-hint">Select a category to see its folders and naming preview.</p>
+        )}
+
+        <section className="wd-section" aria-label="Auto-naming">
+          <h2 className="section-label">Auto-naming</h2>
+          <label className="wd-check-row">
+            <input
+              type="checkbox"
+              checked={naming.enabled !== false}
+              onChange={(event) => setNaming({ enabled: event.target.checked })}
+            />
+            Radarr/Sonarr auto-naming
+          </label>
+
+          {naming.enabled !== false ? (
+            <>
+              <div className="wd-segmented" role="group" aria-label="Media type">
+                {MEDIA_KINDS.map((kind) => (
+                  <button
+                    key={kind.value}
+                    type="button"
+                    className="wd-tab"
+                    aria-pressed={(naming.mediaKind ?? 'movie') === kind.value}
+                    onClick={() => setNaming({ mediaKind: kind.value })}
+                  >
+                    {kind.label}
+                  </button>
+                ))}
+              </div>
+
+              <div className="wd-naming-grid">
+                <div className="field">
+                  <label className="field-label" htmlFor="wd-title">
+                    Title
+                  </label>
+                  <input
+                    id="wd-title"
+                    className="input mono"
+                    type="text"
+                    value={naming.title ?? ''}
+                    onChange={(event) => setNaming({ title: event.target.value })}
+                    placeholder="Detected title"
+                  />
+                </div>
+                <div className="field">
+                  <label className="field-label" htmlFor="wd-year">
+                    Year
+                  </label>
+                  <input
+                    id="wd-year"
+                    className="input mono"
+                    type="text"
+                    inputMode="numeric"
+                    value={naming.year ?? ''}
+                    onChange={(event) => setNaming({ year: event.target.value })}
+                    placeholder="Detected year"
+                  />
+                </div>
+                <div className="field">
+                  <label className="field-label" htmlFor="wd-season">
+                    Season
+                  </label>
+                  <input
+                    id="wd-season"
+                    className="input mono"
+                    type="number"
+                    min={1}
+                    max={99}
+                    value={naming.season ?? 1}
+                    onChange={(event) =>
+                      setNaming({ season: Number(event.target.value) || 1 })
+                    }
+                  />
+                </div>
+              </div>
+
+              <label className="wd-check-row">
                 <input
-                  type="radio"
-                  name="wd-collision-policy"
-                  value={policy.value}
-                  checked={(state.collisionPolicy ?? 'suffix') === policy.value}
-                  onChange={() => patch({ collisionPolicy: policy.value })}
+                  type="checkbox"
+                  checked={Boolean(naming.keepQualityTags)}
+                  onChange={(event) => setNaming({ keepQualityTags: event.target.checked })}
                 />
-                {policy.label}
+                Keep quality tags in output names
               </label>
-            ))}
-          </fieldset>
-        </div>
-      ) : null}
+              <label className="wd-check-row">
+                <input
+                  type="checkbox"
+                  checked={Boolean(naming.saveDirectly)}
+                  onChange={(event) => setNaming({ saveDirectly: event.target.checked })}
+                />
+                Save directly into the category folder
+              </label>
+            </>
+          ) : (
+            <p className="field-hint">
+              Auto-naming disabled: original file names are preserved inside the
+              destination folder.
+            </p>
+          )}
+        </section>
+      </div>
+
+      <div className="wd-dest-preview-col">
+        <section aria-label="Destination preview">
+          <div className="wd-section-head">
+            <h2 className="section-label">Destination preview</h2>
+            {preview?.files?.length > 0 ? (
+              <span className="chip">
+                {preview.files.length} file{preview.files.length === 1 ? '' : 's'}
+              </span>
+            ) : null}
+          </div>
+
+          {previewLoading ? (
+            <div className="placeholder wd-state">
+              <span className="placeholder-icon">
+                <Icon name="sync" size={24} className="wd-spin" />
+              </span>
+              <strong>Computing preview…</strong>
+            </div>
+          ) : previewError ? (
+            <div className="placeholder wd-state">
+              <span className="placeholder-icon">
+                <Icon name="flag" size={24} />
+              </span>
+              <strong>Preview unavailable</strong>
+              <span>{previewError}</span>
+            </div>
+          ) : !preview ? (
+            <div className="placeholder wd-state">
+              <span className="placeholder-icon">
+                <Icon name="folder" size={24} />
+              </span>
+              <strong>Select a destination category</strong>
+              <span>
+                The output folder and final filenames will appear here before you confirm.
+              </span>
+            </div>
+          ) : (
+            <div className="wd-preview">
+              <div className="wd-preview-folder">
+                <span className="path">{preview.folderPath}</span>
+                <span
+                  className={`chip ${preview.folderExists ? 'chip-completed' : 'chip-queued'}`}
+                >
+                  {preview.folderExists ? 'exists' : 'will be created'}
+                </span>
+              </div>
+              {(preview.files ?? []).length === 0 ? (
+                <p className="field-hint">No files to rename.</p>
+              ) : (
+                <div className="wd-preview-files">
+                  {(preview.files ?? []).map((file) => (
+                    <div
+                      key={file.origPath}
+                      className={`wd-preview-file${file.collision ? ' collision' : ''}`}
+                    >
+                      <div className="wd-preview-row">
+                        <span className="wd-preview-orig">{file.origName}</span>
+                        <span className="wd-preview-arrow" aria-hidden="true">
+                          -&gt;
+                        </span>
+                        <span className="wd-preview-out">{file.outName}</span>
+                      </div>
+                      {file.collision ? (
+                        <span className="chip chip-queued">collision</span>
+                      ) : null}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+        </section>
+
+        {Array.isArray(preview?.collisions) && preview.collisions.length > 0 ? (
+          <div className="wd-collisions" role="alert">
+            <div className="wd-collisions-head">
+              <Icon name="flag" size={18} />
+              <span>
+                {preview.collisions.length} existing target
+                {preview.collisions.length === 1 ? '' : 's'} found
+              </span>
+            </div>
+            <div className="wd-collision-list">
+              {preview.collisions.map((path) => (
+                <span key={path} className="path">
+                  {path}
+                </span>
+              ))}
+            </div>
+            <fieldset className="wd-policy">
+              <legend>Collision policy</legend>
+              {COLLISION_POLICIES.map((policy) => (
+                <label key={policy.value} className="wd-check-row">
+                  <input
+                    type="radio"
+                    name="wd-collision-policy"
+                    value={policy.value}
+                    checked={(state.collisionPolicy ?? 'suffix') === policy.value}
+                    onChange={() => patch({ collisionPolicy: policy.value })}
+                  />
+                  {policy.label}
+                </label>
+              ))}
+            </fieldset>
+          </div>
+        ) : null}
+      </div>
     </div>
   );
 }
