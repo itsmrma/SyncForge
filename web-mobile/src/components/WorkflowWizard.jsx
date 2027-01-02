@@ -4,6 +4,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { api } from '../api.js';
+import { useModalDialog } from '../dialogHelpers.js';
 import { Icon } from '../icons.jsx';
 import { getModule, IN_PLACE_MODULES, OPUS_MODULES, TWO_INPUT_MODULES } from '../modules.js';
 import { WizardStepDestination } from './WizardStepDestination.jsx';
@@ -93,6 +94,126 @@ const STYLES = `
 .wz-queue-error {
   color: var(--rose);
   font-size: 0.8rem;
+}
+
+.wz-confirm-dialog {
+  width: min(94vw, 580px);
+}
+
+.wz-confirm-body {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+
+.wz-confirm-intro {
+  font-size: 0.84rem;
+  color: var(--text-secondary);
+}
+
+.wz-confirm-grid {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  padding: 12px;
+  background: var(--bg-recessed);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-md);
+}
+
+.wz-confirm-row {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+
+.wz-confirm-label {
+  font-family: var(--font-mono);
+  font-size: 0.66rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.wz-confirm-value {
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+}
+
+.wz-confirm-folders {
+  display: grid;
+  gap: 6px;
+}
+
+.wz-confirm-folder-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 6px 8px;
+  background: rgba(245, 158, 11, 0.07);
+  border: 1px solid rgba(245, 158, 11, 0.35);
+  border-radius: var(--radius-sm);
+}
+
+.wz-confirm-folder-item .path {
+  flex: 1;
+  min-width: 0;
+  color: var(--text-primary);
+}
+
+.wz-confirm-files {
+  display: grid;
+  gap: 4px;
+  max-height: 220px;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+  padding-right: 2px;
+}
+
+.wz-confirm-file {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px;
+  padding: 6px 8px;
+  background: var(--bg-console);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-sm);
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  overflow-wrap: anywhere;
+}
+
+.wz-confirm-file-orig {
+  color: var(--text-muted);
+}
+
+.wz-confirm-file-out {
+  color: var(--text-primary);
+}
+
+.wz-confirm-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding-top: 4px;
+}
+
+@media (min-width: 900px) {
+  .wizard .wizard-head {
+    flex-wrap: nowrap;
+  }
+
+  .wz-steps {
+    width: auto;
+    flex-wrap: nowrap;
+    flex-shrink: 0;
+  }
 }
 `;
 
@@ -267,6 +388,7 @@ export function WorkflowWizard({ launch, mounts, presets, settings, onClose, onE
         downmix: (settings?.opus_downmix ?? settings?.opusDownmix) !== false,
       },
       destCategory: '',
+      plannedCategories: [],
       naming: DEFAULT_NAMING,
       collisionPolicy: 'suffix',
     };
@@ -282,6 +404,7 @@ export function WorkflowWizard({ launch, mounts, presets, settings, onClose, onE
   const [analysisFetch, setAnalysisFetch] = useState(null);
   const [submitting, setSubmitting] = useState(false);
   const [queueError, setQueueError] = useState(null);
+  const confirmDialog = useModalDialog();
 
   const mod = getModule(state.moduleId);
   const isTwoInput = TWO_INPUT_MODULES.includes(state.moduleId);
@@ -461,19 +584,56 @@ export function WorkflowWizard({ launch, mounts, presets, settings, onClose, onE
   );
 
   // Builds the fully constructed JobSpec and submits it via `api.createJob`.
-  const handleEnqueue = useCallback(async () => {
+  // Only called after the user explicitly confirms in the final modal.
+  const handleConfirmEnqueue = useCallback(async () => {
     if (submitting) return;
     setSubmitting(true);
     setQueueError(null);
     try {
       const job = await api.createJob(buildJobSpec(state, settings));
+      confirmDialog.hide();
       if (onEnqueued) onEnqueued(job);
       if (onClose) onClose();
     } catch (err) {
+      confirmDialog.hide();
       setQueueError(err?.message ?? 'Could not queue the job.');
       setSubmitting(false);
     }
-  }, [state, settings, submitting, onEnqueued, onClose]);
+  }, [state, settings, submitting, confirmDialog, onEnqueued, onClose]);
+
+  const handleRequestEnqueue = useCallback(() => {
+    if (submitting) return;
+    setQueueError(null);
+    confirmDialog.show();
+  }, [submitting, confirmDialog]);
+
+  // Collect directories that do not exist yet and will only be created when
+  // the queued job runs (never eagerly during wizard setup).
+  const foldersToCreate = useMemo(() => {
+    if (isInPlace || !state.destCategory) return [];
+    const list = [];
+    const plannedMatch = (state.plannedCategories ?? []).find(
+      (entry) => entry.path === state.destCategory,
+    );
+    if (plannedMatch) {
+      list.push(plannedMatch.path);
+    }
+    if (preview?.folderPath && !preview.folderExists && !list.includes(preview.folderPath)) {
+      list.push(preview.folderPath);
+    }
+    return list;
+  }, [isInPlace, state.destCategory, state.plannedCategories, preview]);
+
+  const previewFileList = useMemo(() => {
+    if (isInPlace) return [];
+    if (Array.isArray(preview?.files) && preview.files.length > 0) return preview.files;
+    return previewFiles.map((file) => ({
+      origPath: file,
+      origName: baseNameOf(file),
+      outName: baseNameOf(file),
+      collision: false,
+    }));
+  }, [isInPlace, preview, previewFiles]);
 
   // Output modules require a destination category before the job can be
   // queued; in-place modules modify the source files directly.
@@ -481,116 +641,227 @@ export function WorkflowWizard({ launch, mounts, presets, settings, onClose, onE
 
   const step3Label = isInPlace ? 'Review' : STEP_LABELS[2];
   const stepLabels = [STEP_LABELS[0], STEP_LABELS[1], step3Label];
+  const affectedCount = state.analysis?.totalFiles ?? previewFiles.length;
 
   return (
     <div className="wizard" role="region" aria-label="Workflow wizard">
       <style>{STYLES}</style>
 
-      <header className="wizard-head">
-        <button type="button" className="icon-btn" onClick={onClose} aria-label="Close wizard">
-          <Icon name="close" size={20} />
-        </button>
-        {state.step > 1 ? (
-          <button type="button" className="btn btn-ghost" onClick={goBack}>
-            Back
+      <div className="wizard-panel">
+        <header className="wizard-head">
+          <button type="button" className="icon-btn" onClick={onClose} aria-label="Close wizard">
+            <Icon name="close" size={20} />
           </button>
-        ) : null}
-        <div className="wz-head-main">
-          <h2>{mod ? mod.title : 'Workflow'}</h2>
-          <span className="path wz-source">
-            {state.sourcePath ? baseNameOf(state.sourcePath) : 'No source selected'}
-          </span>
-        </div>
-        <ol className="wizard-steps wz-steps" aria-label="Wizard progress">
-          {stepLabels.map((label, index) => {
-            const number = index + 1;
-            const status =
-              number < state.step ? ' done' : number === state.step ? ' current' : '';
-            return (
-              <li
-                key={label}
-                className={`wz-step${status}`}
-                aria-current={number === state.step ? 'step' : undefined}
-              >
-                <span className={`wizard-step-dot${status}`} aria-hidden="true" />
-                {number}. {label}
-              </li>
-            );
-          })}
-        </ol>
-      </header>
+          {state.step > 1 ? (
+            <button type="button" className="btn btn-ghost" onClick={goBack}>
+              Back
+            </button>
+          ) : null}
+          <div className="wz-head-main">
+            <h2>{mod ? mod.title : 'Workflow'}</h2>
+            <span className="path wz-source">
+              {state.sourcePath ? baseNameOf(state.sourcePath) : 'No source selected'}
+            </span>
+          </div>
+          <ol className="wizard-steps wz-steps" aria-label="Wizard progress">
+            {stepLabels.map((label, index) => {
+              const number = index + 1;
+              const status =
+                number < state.step ? ' done' : number === state.step ? ' current' : '';
+              return (
+                <li
+                  key={label}
+                  className={`wz-step${status}`}
+                  aria-current={number === state.step ? 'step' : undefined}
+                >
+                  <span className={`wizard-step-dot${status}`} aria-hidden="true" />
+                  {number}. {label}
+                </li>
+              );
+            })}
+          </ol>
+        </header>
 
-      <div className="wizard-body">
-        {state.step === 1 ? (
-          <WizardStepOperation
-            state={state}
-            setState={setState}
-            mounts={mounts}
-            presets={presets}
-            onApplyPreset={applyPreset}
-            onJumpToReview={jumpToReview}
-          />
-        ) : null}
-        {state.step === 2 ? (
-          <WizardStepTracks
-            state={state}
-            setState={setState}
-            analysis={state.analysis}
-            secondaryAnalysis={state.secondaryAnalysis}
-            loading={analysisLoading}
-            error={analysisError}
-            onRetry={retryAnalysis}
-          />
-        ) : null}
-        {state.step === 3 ? (
-          <section className="wz-destination" aria-label={isInPlace ? 'Review' : 'Destination'}>
-            <WizardStepDestination
+        <div className="wizard-body">
+          {state.step === 1 ? (
+            <WizardStepOperation
               state={state}
               setState={setState}
               mounts={mounts}
-              analysis={state.analysis}
-              preview={preview}
-              previewLoading={previewLoading}
-              previewError={previewError}
+              presets={presets}
+              onApplyPreset={applyPreset}
+              onJumpToReview={jumpToReview}
             />
-            {queueError ? (
-              <p className="wz-queue-error" role="alert">
-                {queueError}
-              </p>
-            ) : null}
-          </section>
-        ) : null}
+          ) : null}
+          {state.step === 2 ? (
+            <WizardStepTracks
+              state={state}
+              setState={setState}
+              analysis={state.analysis}
+              secondaryAnalysis={state.secondaryAnalysis}
+              loading={analysisLoading}
+              error={analysisError}
+              onRetry={retryAnalysis}
+            />
+          ) : null}
+          {state.step === 3 ? (
+            <section className="wz-destination" aria-label={isInPlace ? 'Review' : 'Destination'}>
+              <WizardStepDestination
+                state={state}
+                setState={setState}
+                mounts={mounts}
+                analysis={state.analysis}
+                preview={preview}
+                previewLoading={previewLoading}
+                previewError={previewError}
+              />
+              {queueError ? (
+                <p className="wz-queue-error" role="alert">
+                  {queueError}
+                </p>
+              ) : null}
+            </section>
+          ) : null}
+        </div>
+
+        <footer className="wizard-foot">
+          <button type="button" className="btn" disabled={state.step === 1} onClick={goBack}>
+            Back
+          </button>
+          {state.step < 3 ? (
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={!canContinue}
+              onClick={goNext}
+            >
+              Continue
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={!canQueue}
+              onClick={handleRequestEnqueue}
+              title={
+                !isInPlace && !state.destCategory
+                  ? 'Select a destination category first'
+                  : undefined
+              }
+            >
+              {submitting ? 'Queueing…' : 'Queue job'}
+            </button>
+          )}
+        </footer>
       </div>
 
-      <footer className="wizard-foot">
-        <button type="button" className="btn" disabled={state.step === 1} onClick={goBack}>
-          Back
-        </button>
-        {state.step < 3 ? (
+      <dialog
+        ref={confirmDialog.dialogRef}
+        className="wz-confirm-dialog"
+        closedBy="any"
+        aria-labelledby="wz-confirm-title"
+      >
+        <div className="dialog-head">
+          <h2 id="wz-confirm-title">Confirm & queue job</h2>
           <button
             type="button"
-            className="btn btn-primary"
-            disabled={!canContinue}
-            onClick={goNext}
+            className="icon-btn"
+            onClick={confirmDialog.hide}
+            aria-label="Close confirmation"
+            disabled={submitting}
           >
-            Continue
+            <Icon name="close" size={18} />
           </button>
-        ) : (
-          <button
-            type="button"
-            className="btn btn-primary"
-            disabled={!canQueue}
-            onClick={handleEnqueue}
-            title={
-              !isInPlace && !state.destCategory
-                ? 'Select a destination category first'
-                : undefined
-            }
-          >
-            {submitting ? 'Queueing…' : 'Queue job'}
-          </button>
-        )}
-      </footer>
+        </div>
+
+        <div className="wz-confirm-body">
+          <p className="wz-confirm-intro">
+            {isInPlace
+              ? 'No folders will be created. Review the in-place changes below before queueing.'
+              : 'No folders or files have been modified yet. Confirm the plan below before queueing.'}
+          </p>
+
+          <div className="wz-confirm-grid">
+            <div className="wz-confirm-row">
+              <span className="wz-confirm-label">Module</span>
+              <span className="wz-confirm-value">{mod ? mod.title : state.moduleId}</span>
+            </div>
+            <div className="wz-confirm-row">
+              <span className="wz-confirm-label">Source</span>
+              <span className="path">{state.sourcePath}</span>
+            </div>
+            {!isInPlace ? (
+              <div className="wz-confirm-row">
+                <span className="wz-confirm-label">Output folder</span>
+                <span className="path">{preview?.folderPath || state.destCategory}</span>
+              </div>
+            ) : (
+              <div className="wz-confirm-row">
+                <span className="wz-confirm-label">Mode</span>
+                <span className="wz-confirm-value">
+                  In-place edit ({affectedCount} file{affectedCount === 1 ? '' : 's'})
+                </span>
+              </div>
+            )}
+          </div>
+
+          {foldersToCreate.length > 0 ? (
+            <div className="wz-confirm-row">
+              <span className="wz-confirm-label">
+                Folders that will be created ({foldersToCreate.length})
+              </span>
+              <div className="wz-confirm-folders">
+                {foldersToCreate.map((folder) => (
+                  <div key={folder} className="wz-confirm-folder-item">
+                    <span className="path">{folder}</span>
+                    <span className="chip chip-queued">will be created</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          ) : null}
+
+          {!isInPlace && previewFileList.length > 0 ? (
+            <div className="wz-confirm-row">
+              <span className="wz-confirm-label">
+                Output files ({previewFileList.length})
+              </span>
+              <div className="wz-confirm-files">
+                {previewFileList.map((file) => (
+                  <div key={file.origPath} className="wz-confirm-file">
+                    <span className="wz-confirm-file-orig">{file.origName}</span>
+                    <span aria-hidden="true">-&gt;</span>
+                    <span className="wz-confirm-file-out">{file.outName}</span>
+                    {file.collision ? (
+                      <span className="chip chip-queued">{state.collisionPolicy}</span>
+                    ) : null}
+                  </div>
+                ))}
+              </div>
+            </div>
+          ) : null}
+
+          <div className="wz-confirm-actions">
+            <button
+              type="button"
+              className="btn"
+              onClick={confirmDialog.hide}
+              disabled={submitting}
+              autoFocus
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={handleConfirmEnqueue}
+              disabled={submitting}
+            >
+              {submitting ? 'Queueing…' : 'Confirm & queue'}
+            </button>
+          </div>
+        </div>
+      </dialog>
     </div>
   );
 }
